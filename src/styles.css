@@ -1259,3 +1259,85 @@ textarea {
     gap: 12px;
   }
 }
+
+/* ---- コメント */
+.post-comments {
+  color: var(--sub);
+  font-weight: 700;
+}
+.comments {
+  margin-top: 16px;
+}
+.comments h2 {
+  font-size: 1.05rem;
+  margin: 0 0 12px;
+}
+.comments-count {
+  font-size: 0.85rem;
+  color: var(--sub);
+  font-weight: 400;
+}
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.comment-name {
+  max-width: 320px;
+}
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.comment-list li {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.comment-list li.mine {
+  background: #fff8f4;
+}
+.comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.comment-tag {
+  font-size: 0.7rem;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 99px;
+  padding: 1px 7px;
+}
+.comment-date {
+  color: var(--sub);
+  font-size: 0.78rem;
+}
+.comment-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+.comment-actions .link-btn {
+  color: var(--sub);
+}
+.comment-actions .link-btn.danger {
+  color: var(--warn);
+}
+.link-btn:disabled {
+  cursor: default;
+  text-decoration: none;
+  opacity: 0.6;
+}
+.comment-body {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}

@@ -172,6 +172,9 @@ function PostCard({ row, onOpen }: { row: PostRow; onOpen: () => void }) {
           <span className="post-likes" aria-label={`いいね ${row.like_count}`}>
             ♥ {row.like_count}
           </span>
+          <span className="post-comments" aria-label={`コメント ${row.comment_count}件`}>
+            💬 {row.comment_count}
+          </span>
         </span>
       </span>
       {row.formations.length > 0 && (

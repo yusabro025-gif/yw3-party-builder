@@ -119,6 +119,76 @@ check("隠れた投稿には評価できない", /見つかりません/.test((a
 await db.exec(`delete from private.post_reports where post_id = '${tgt}'; update public.posts set hidden = false where id = '${tgt}';`);
 check("管理者が確認して戻せる", (await asAnon("select count(*)::int as n from public.posts where id = $1", [tgt])).rows?.[0]?.n === 1);
 
+// ---- コメント
+const cp = (await post(party("コメント用", [1, 2, 3, null, null, null]), [], "postkey99", "192.0.2.200")).rows[0].id;
+const comment = (body, ip = "100.64.1.1", author = "ゆう", key = "cmtkey01", postId = cp) =>
+  asAnon("select * from public.create_comment($1::uuid, $2, $3, $4)", [postId, author, body, key], ip);
+const ccount = async () => (await asAnon("select comment_count as n from public.posts where id = $1", [cp])).rows?.[0]?.n;
+const c1 = await comment("時空犬にこの魂は合いますね！");
+check("コメントを書ける", !!c1.rows?.[0]?.id && c1.rows[0].body === "時空犬にこの魂は合いますね！", c1.error);
+check("コメントの数が増える", (await ccount()) === 1);
+check("コメントを読める", (await asAnon("select body, author from public.comments where post_id = $1", [cp])).rows?.[0]?.author === "ゆう");
+check("名前が空でも書ける", !!(await comment("なるほど", "100.64.1.2", "  ")).rows?.[0]?.id);
+check("空のコメントは断る", /1〜300文字/.test((await comment("   ", "100.64.1.3")).error ?? ""));
+check("301文字は断る", /1〜300文字/.test((await comment("あ".repeat(301), "100.64.1.3")).error ?? ""));
+check("300文字は書ける", !!(await comment("あ".repeat(300), "100.64.1.3")).rows?.[0]?.id);
+check("改行が多すぎると断る", /改行/.test((await comment("あ\n".repeat(10) + "い", "100.64.1.3")).error ?? ""));
+check("URLは断る", /リンク/.test((await comment("見て https://example.com", "100.64.1.4")).error ?? ""));
+check("www. も断る", /リンク/.test((await comment("www.example.com", "100.64.1.4")).error ?? ""));
+check("短縮URLも断る", /リンク/.test((await comment("youtu.be/abc", "100.64.1.4")).error ?? ""));
+check("名前にURLは断る", /リンク/.test((await comment("ふつう", "100.64.1.4", "bit.ly/x")).error ?? ""));
+check("ふつうの「。」や数字は通る", !!(await comment("Lv.60 で 1.5倍。強い", "100.64.1.4")).rows?.[0]?.id);
+check("名前31文字は断る", /30文字/.test((await comment("ふつう", "100.64.1.4", "あ".repeat(31))).error ?? ""));
+check("ない投稿には書けない", /見つかりません/.test((await comment("x", "100.64.1.5", "", "cmtkey01", "00000000-0000-4000-8000-000000000000")).error ?? ""));
+check("表へ直接は書けない", !!(await asAnon("insert into public.comments (post_id, body) values ($1, 'x')", [cp])).error);
+check("コメントを直接は書き換えられない", !!(await asAnon("update public.comments set body = 'x'")).error);
+check("comment_count は直接書き換えられない", !!(await asAnon("update public.posts set comment_count = 99 where id = $1", [cp])).error);
+check("コメントの合言葉と書いた人は読めない", !!(await asAnon("select * from private.comment_keys")).error);
+const cols = Object.keys((await asAnon("select * from public.comments limit 1")).rows?.[0] ?? {});
+check("コメントの列に秘密が無い", !cols.some((c) => /key|who|ip/.test(c)), cols.join(","));
+// 連投
+for (let i = 0; i < 5; i++) await comment(`連投${i}`, "100.64.2.1");
+check("同じ人は10分に5件まで", /続いています/.test((await comment("6件目", "100.64.2.1")).error ?? ""));
+// 消す
+const c1id = c1.rows[0].id;
+check("合言葉ちがいでは消せない", (await asAnon("select public.delete_comment($1::uuid, 'wrongkey') as ok", [c1id])).rows?.[0]?.ok === false);
+const before = await ccount();
+check("書いた人の合言葉で消せる", (await asAnon("select public.delete_comment($1::uuid, 'cmtkey01') as ok", [c1id])).rows?.[0]?.ok === true);
+check("消すと数が減る", (await ccount()) === before - 1);
+const c2id = (await comment("投稿者が消す用", "100.64.3.1", "だれか", "otherkey1")).rows[0].id;
+check("投稿した人の合言葉でも消せる", (await asAnon("select public.delete_comment($1::uuid, 'postkey99') as ok", [c2id])).rows?.[0]?.ok === true);
+const other = (await post(party("別の投稿", [4, null, null, null, null, null]), [], "otherpost1", "192.0.2.201")).rows[0].id;
+const c3id = (await comment("別の投稿の合言葉では消せない", "100.64.3.2", "", "zzzzzz01")).rows[0].id;
+check("別の投稿の合言葉では消せない", (await asAnon("select public.delete_comment($1::uuid, 'otherpost1') as ok", [c3id])).rows?.[0]?.ok === false);
+// 通報
+const rc = (ip) => asAnon("select public.report_comment($1::uuid, '悪口・いやがらせ') as ok", [c3id], ip);
+check("コメントを通報できる", (await rc("100.64.4.1")).rows?.[0]?.ok === true);
+check("同じ人の2回目は受け付けない", (await rc("100.64.4.1")).rows?.[0]?.ok === false);
+const n3 = await ccount();
+await rc("100.64.4.2");
+check("2人ではまだ見える", (await asAnon("select count(*)::int n from public.comments where id = $1", [c3id])).rows?.[0]?.n === 1);
+await rc("100.64.4.3");
+check("3人から通報されると隠れる", (await asAnon("select count(*)::int n from public.comments where id = $1", [c3id])).rows?.[0]?.n === 0);
+check("隠れると数が減る", (await ccount()) === n3 - 1);
+check("通報の記録は読めない", !!(await asAnon("select * from private.comment_reports")).error);
+await db.exec(`delete from private.comment_reports where comment_id = '${c3id}'; update public.comments set hidden = false where id = '${c3id}';`);
+check("管理者が戻すと数も戻る", (await ccount()) === n3);
+await db.exec(`update public.comments set hidden = true where id = '${c3id}'`);
+check("Table Editor で隠しても数が合う", (await ccount()) === n3 - 1);
+// 投稿を隠す・消す
+await db.exec(`update public.posts set hidden = true where id = '${cp}'`);
+check("隠れた投稿のコメントは見えない", (await asAnon("select count(*)::int n from public.comments where post_id = $1", [cp])).rows?.[0]?.n === 0);
+check("隠れた投稿には書けない", /見つかりません/.test((await comment("x", "100.64.5.1")).error ?? ""));
+await db.exec(`update public.posts set hidden = false where id = '${cp}'`);
+const total = (await db.query("select count(*)::int n from public.comments where post_id = $1", [cp])).rows[0].n;
+check("消す前にコメントがある", total > 0);
+await asAnon("select public.delete_post($1::uuid, 'postkey99')", [cp]);
+check("投稿を消すとコメントも消える", (await db.query("select count(*)::int n from public.comments where post_id = $1", [cp])).rows[0].n === 0
+  && (await db.query("select count(*)::int n from private.comment_keys k left join public.comments c on c.id = k.comment_id where c.id is null")).rows[0].n === 0);
+// 100件まで
+await db.exec(`update public.posts set comment_count = 100 where id = '${other}'`);
+check("1つの投稿に100件まで", /100件まで/.test((await comment("101件目", "100.64.6.1", "", "cmtkey01", other)).error ?? ""));
+
 // ---- 接続元の確かめ
 const dbg = (await asAnon("select public.debug_ip_source() as s")).rows?.[0]?.s ?? "";
 check("確認用の関数はIPを返さない", /x-forwarded-for:2件/.test(dbg) && !/203\.0\.113|10\.0\.0/.test(dbg), dbg);

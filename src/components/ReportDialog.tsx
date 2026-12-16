@@ -1,16 +1,20 @@
-// 投稿の通報
+// 投稿・コメントの通報
 import { useState } from "react";
-import { REPORT_REASONS, reportPost, setReported } from "../lib/posts";
+import { REPORT_REASONS } from "../lib/posts";
 import { Modal } from "./Dialogs";
 
 interface Props {
-  postId: string;
-  postName: string;
+  /** 例：「この投稿を通報する」 */
+  title: string;
+  /** 何についての通報か（例：「〇〇」について） */
+  target: string;
+  /** 送る。新しく受け付けたら true、同じ人の2回目なら false */
+  send: (reason: string) => Promise<boolean>;
   onClose: () => void;
   onDone: (message: string) => void;
 }
 
-export function ReportDialog({ postId, postName, onClose, onDone }: Props) {
+export function ReportDialog({ title, target, send: sendReport, onClose, onDone }: Props) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -23,9 +27,8 @@ export function ReportDialog({ postId, postName, onClose, onDone }: Props) {
     setSending(true);
     setError("");
     try {
-      const fresh = await reportPost(postId, text.slice(0, 300));
-      setReported(postId);
-      onDone(fresh ? "通報しました。管理者が確認します" : "この投稿は、すでに通報を受け付けています");
+      const fresh = await sendReport(text.slice(0, 300));
+      onDone(fresh ? "通報しました。管理者が確認します" : "すでに通報を受け付けています");
     } catch (e) {
       setError(e instanceof Error ? e.message : "通報できませんでした");
       setSending(false);
@@ -33,8 +36,8 @@ export function ReportDialog({ postId, postName, onClose, onDone }: Props) {
   };
 
   return (
-    <Modal title="この投稿を通報する" onClose={onClose}>
-      <p className="hint">「{postName}」について、当てはまる理由を選んでください。ちがう3人から通報があると、管理者が確認するまで一覧から隠れます。</p>
+    <Modal title={title} onClose={onClose}>
+      <p className="hint">{target}について、当てはまる理由を選んでください。ちがう3人から通報があると、管理者が確認するまで見えなくなります。</p>
       <fieldset className="report-reasons">
         <legend>理由</legend>
         {REPORT_REASONS.map((r) => (

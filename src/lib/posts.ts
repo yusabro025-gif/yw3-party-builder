@@ -1,5 +1,6 @@
 // 「みんなのパーティ」：Supabase の Data API（PostgREST）を直接呼ぶ。
-// 書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post の関数だけ（supabase/schema.sql）。
+// 書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post
+// / create_comment / delete_comment / report_comment の関数だけ（supabase/schema.sql）。
 import type { Party } from "../types";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "../config";
 import { toCompact } from "./share";
@@ -17,13 +18,15 @@ export interface PostRow {
   like_count: number;
   /** 星の評価の内訳：[星1の数, 星2の数, 星3の数, 星4の数, 星5の数]（いいねとは別） */
   rating_counts: number[];
+  /** 見えているコメントの数 */
+  comment_count: number;
   /** 共有URLと同じ形（fromCompact で読む） */
   party: unknown;
 }
 
 export class PostError extends Error {}
 
-const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,like_count,rating_counts,party";
+const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,like_count,rating_counts,comment_count,party";
 export const PAGE_SIZE = 24;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPostId = (s: string) => UUID.test(s);
@@ -71,6 +74,7 @@ function toRow(v: unknown): PostRow | null {
     formations: Array.isArray(r.formations) ? r.formations.filter((x): x is string => typeof x === "string") : [],
     like_count: typeof r.like_count === "number" ? r.like_count : 0,
     rating_counts: toCounts(r.rating_counts),
+    comment_count: typeof r.comment_count === "number" ? r.comment_count : 0,
     party: r.party,
   };
 }
@@ -266,4 +270,122 @@ export function postDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+// ---- コメント（public.comments）。本文は1〜300文字・改行9回まで・リンク不可（サーバーでも確かめる）
+export interface CommentRow {
+  id: string;
+  post_id: string;
+  created_at: string;
+  author: string;
+  body: string;
+}
+export const COMMENT_MAX = 300;
+export const COMMENT_PAGE = 20;
+const COMMENT_COLUMNS = "id,post_id,created_at,author,body";
+/** サーバーと同じ「リンクに見える文字」 */
+export const LINK_PATTERN = /(https?:\/\/|www\.|[a-z0-9-]+\.[a-z]{2,}\/)/i;
+
+function toComment(v: unknown): CommentRow | null {
+  const r = (Array.isArray(v) ? v[0] : v) as Record<string, unknown> | null;
+  if (!r || typeof r.id !== "string" || !isPostId(r.id) || typeof r.body !== "string") return null;
+  return {
+    id: r.id,
+    post_id: typeof r.post_id === "string" ? r.post_id : "",
+    created_at: typeof r.created_at === "string" ? r.created_at : "",
+    author: typeof r.author === "string" ? r.author : "",
+    body: r.body,
+  };
+}
+
+/** 新しい順に COMMENT_PAGE 件ずつ読む */
+export async function listComments(postId: string, offset = 0): Promise<{ rows: CommentRow[]; more: boolean }> {
+  const q = new URLSearchParams({
+    select: COMMENT_COLUMNS,
+    post_id: `eq.${postId}`,
+    order: "created_at.desc",
+    limit: String(COMMENT_PAGE + 1),
+    offset: String(offset),
+  });
+  const data = await call(`comments?${q}`);
+  const rows = (Array.isArray(data) ? data : []).map(toComment).filter((x): x is CommentRow => x !== null);
+  return { rows: rows.slice(0, COMMENT_PAGE), more: rows.length > COMMENT_PAGE };
+}
+
+/** コメントを書く。消すための合言葉は自動で作って、このブラウザに覚えておく */
+export async function createComment(postId: string, author: string, body: string): Promise<CommentRow> {
+  const key = randomKey(10);
+  const r = await call("rpc/create_comment", {
+    method: "POST",
+    body: JSON.stringify({ p_post_id: postId, p_author: author, p_body: body, p_delete_key: key }),
+  });
+  const row = toComment(r);
+  if (!row) throw new PostError("書けたか確かめられませんでした。読み込み直して確かめてください");
+  setCommentKey(row.id, key);
+  return row;
+}
+
+/** コメントを消す（自分のコメントの合言葉か、投稿の合言葉） */
+export async function deleteComment(id: string, key: string): Promise<boolean> {
+  const ok = await call("rpc/delete_comment", { method: "POST", body: JSON.stringify({ p_id: id, p_delete_key: key }) });
+  if (ok === true) setCommentKey(id, null);
+  return ok === true;
+}
+
+/** コメントを通報する。新しく受け付けたら true */
+export async function reportComment(id: string, reason: string): Promise<boolean> {
+  const ok = await call("rpc/report_comment", { method: "POST", body: JSON.stringify({ p_id: id, p_reason: reason }) });
+  return ok === true;
+}
+
+// このブラウザで書いたコメント（コメントID → 合言葉）
+const MY_COMMENTS_KEY = "yw3-party-builder.mycomments.v1";
+function loadCommentKeys(): Record<string, string> {
+  try {
+    const o = JSON.parse(localStorage.getItem(MY_COMMENTS_KEY) ?? "{}");
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    return Object.fromEntries(Object.entries(o).filter(([k, v]) => isPostId(k) && typeof v === "string")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function setCommentKey(id: string, key: string | null) {
+  const { [id]: _drop, ...rest } = loadCommentKeys();
+  const next = key ? { [id]: key, ...rest } : rest;
+  try {
+    localStorage.setItem(MY_COMMENTS_KEY, JSON.stringify(Object.fromEntries(Object.entries(next).slice(0, 1000))));
+  } catch {
+    /* 保存できなくても、書き込みは済んでいる */
+  }
+}
+export const myCommentKey = (id: string): string | undefined => loadCommentKeys()[id];
+
+const REPORTED_COMMENTS_KEY = "yw3-party-builder.reportedcomments.v1";
+export const isCommentReported = (id: string) => loadIds(REPORTED_COMMENTS_KEY).includes(id);
+export const setCommentReported = (id: string) => setId(REPORTED_COMMENTS_KEY, id, true);
+
+// 前に使った名前
+const COMMENT_NAME_KEY = "yw3-party-builder.commentname.v1";
+export function loadCommentName(): string {
+  try {
+    return (localStorage.getItem(COMMENT_NAME_KEY) ?? "").slice(0, 30);
+  } catch {
+    return "";
+  }
+}
+export function saveCommentName(name: string) {
+  try {
+    localStorage.setItem(COMMENT_NAME_KEY, name.slice(0, 30));
+  } catch {
+    /* 覚えられなくてもかまわない */
+  }
+}
+
+/** 例：2026/12/17 14:05 */
+export function commentDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${postDate(iso)} ${hh}:${mm}`;
 }

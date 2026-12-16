@@ -12,7 +12,10 @@
 --   ・評価：1〜5の星（整数）。同じ接続元は1つの投稿に1つ（つけ直すと置きかわる）。posts.rating_counts に星ごとの数を持つ
 --     （[1]＝星1の数 … [5]＝星5の数。平均はサイトで計算する。評価の高い順の並べ替えは作らない）
 --   ・通報：同じ接続元は1つの投稿に1回まで。ちがう3人から通報されると、自動で hidden になる
---   ・管理：Table Editor で posts の行を消すか、hidden にチェックを入れて隠す
+--   ・コメント：public.comments に入る（1〜300文字・リンク不可）。書き込みは create_comment / delete_comment / report_comment だけ
+--     消せるのは、書いたブラウザ（コメントの合言葉）と、投稿した人（投稿の合言葉）。ちがう3人から通報されると hidden
+--     posts.comment_count に見えているコメントの数を持つ（トリガーで自動。Table Editor で hidden を変えても合う）
+--   ・管理：Table Editor で posts / comments の行を消すか、hidden にチェックを入れて隠す
 
 create extension if not exists pgcrypto with schema extensions;
 
@@ -407,6 +410,204 @@ begin
 end;
 $$;
 
+-- ============================================================
+-- コメント
+--   本文は1〜300文字・改行9回まで・リンク（URL）は書けない。名前は30文字まで
+--   同じ人は10分に5件・1日に50件まで。全体で1時間に200件まで。1つの投稿に100件まで
+-- ============================================================
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  author text not null default '',             -- 書いた人（空なら名無し）
+  body text not null,                          -- 本文
+  hidden boolean not null default false        -- 管理用：true にすると見えなくなる
+);
+create index if not exists comments_post_idx on public.comments (post_id, created_at desc);
+alter table public.posts add column if not exists comment_count int not null default 0;  -- 見えているコメントの数
+
+alter table public.comments enable row level security;
+drop policy if exists "comments_read" on public.comments;
+create policy "comments_read" on public.comments for select to anon, authenticated
+  using (not hidden and exists (select 1 from public.posts p where p.id = post_id and not p.hidden));
+revoke all on table public.comments from anon, authenticated;
+grant select on table public.comments to anon, authenticated;
+
+create table if not exists private.comment_keys (
+  comment_id uuid primary key references public.comments (id) on delete cascade,
+  who text not null,                           -- 書いた接続元のハッシュ（同じ人の荒らしをまとめて隠すため）
+  key_hash text not null                       -- 削除用の合言葉（bcrypt のハッシュ）
+);
+create index if not exists comment_keys_who_idx on private.comment_keys (who);
+create table if not exists private.comment_log (
+  at timestamptz not null default now(),
+  who text not null
+);
+create index if not exists comment_log_at_idx on private.comment_log (at);
+create index if not exists comment_log_who_idx on private.comment_log (who, at);
+create table if not exists private.comment_reports (
+  comment_id uuid not null references public.comments (id) on delete cascade,
+  who text not null,
+  at timestamptz not null default now(),
+  reason text not null,
+  primary key (comment_id, who)
+);
+create index if not exists comment_reports_who_idx on private.comment_reports (who, at);
+alter table private.comment_keys enable row level security;
+alter table private.comment_log enable row level security;
+alter table private.comment_reports enable row level security;
+revoke all on table private.comment_keys, private.comment_log, private.comment_reports from public, anon, authenticated;
+
+-- 見えているコメントの数を posts.comment_count に合わせる（書き込み・削除・hidden の切りかえのたび）
+create or replace function private.comment_count_sync()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_d int;
+  v_post uuid;
+begin
+  if tg_op = 'INSERT' then
+    v_d := case when new.hidden then 0 else 1 end;
+    v_post := new.post_id;
+  elsif tg_op = 'DELETE' then
+    v_d := case when old.hidden then 0 else -1 end;
+    v_post := old.post_id;
+  else
+    v_d := (case when new.hidden then 0 else 1 end) - (case when old.hidden then 0 else 1 end);
+    v_post := new.post_id;
+  end if;
+  if v_d <> 0 then
+    update public.posts p set comment_count = greatest(0, p.comment_count + v_d) where p.id = v_post;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.comment_count_sync() from public, anon, authenticated;
+create or replace trigger comments_count_sync
+  after insert or delete or update of hidden on public.comments
+  for each row execute function private.comment_count_sync();
+
+-- コメントを書く（返り値：書いたコメント）
+create or replace function public.create_comment(p_post_id uuid, p_author text, p_body text, p_delete_key text)
+returns public.comments
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_author text := btrim(coalesce(p_author, ''));
+  v_body text := btrim(coalesce(p_body, ''));
+  v_count int;
+  v_row public.comments;
+begin
+  if char_length(v_body) < 1 or char_length(v_body) > 300 then
+    raise exception 'コメントは1〜300文字にしてください' using errcode = '22023';
+  end if;
+  if char_length(v_author) > 30 then
+    raise exception '名前は30文字までにしてください' using errcode = '22023';
+  end if;
+  if array_length(string_to_array(v_body, E'\n'), 1) > 10 then
+    raise exception '改行は9回までにしてください' using errcode = '22023';
+  end if;
+  if v_body ~* '(https?://|www\.|[a-z0-9-]+\.[a-z]{2,}/)' or v_author ~* '(https?://|www\.|[a-z0-9-]+\.[a-z]{2,}/)' then
+    raise exception 'コメントにリンク（URL）は書けません' using errcode = '22023';
+  end if;
+  if p_delete_key is null or char_length(p_delete_key) < 6 or char_length(p_delete_key) > 64 then
+    raise exception '削除用の合言葉は6〜64文字にしてください' using errcode = '22023';
+  end if;
+  select p.comment_count into v_count from public.posts p where p.id = p_post_id and not p.hidden;
+  if not found then
+    raise exception 'この投稿は見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  if v_count >= 100 then
+    raise exception 'この投稿へのコメントは100件までです' using errcode = 'P0001';
+  end if;
+
+  delete from private.comment_log where at < now() - interval '1 day';
+  if (select count(*) from private.comment_log l where l.who = v_who and l.at > now() - interval '10 minutes') >= 5
+     or (select count(*) from private.comment_log l where l.who = v_who) >= 50 then
+    raise exception 'コメントが続いています。しばらく待ってから書いてください' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.comment_log l where l.at > now() - interval '1 hour') >= 200 then
+    raise exception 'いまコメントが混み合っています。しばらく待ってから書いてください' using errcode = 'P0001';
+  end if;
+
+  insert into public.comments (post_id, author, body) values (p_post_id, v_author, v_body) returning * into v_row;
+  insert into private.comment_keys (comment_id, who, key_hash)
+  values (v_row.id, v_who, extensions.crypt(p_delete_key, extensions.gen_salt('bf', 8)));
+  insert into private.comment_log (who) values (v_who);
+  return v_row;
+end;
+$$;
+
+-- コメントを消す（コメントの合言葉か、投稿の合言葉が合えば消して true）
+create or replace function public.delete_comment(p_id uuid, p_delete_key text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_hash text;
+  v_post uuid;
+  v_post_hash text;
+begin
+  if p_id is null or p_delete_key is null then
+    return false;
+  end if;
+  select k.key_hash, c.post_id into v_hash, v_post
+    from private.comment_keys k join public.comments c on c.id = k.comment_id
+    where k.comment_id = p_id;
+  if v_post is null then
+    return false;
+  end if;
+  select pk.key_hash into v_post_hash from private.post_keys pk where pk.post_id = v_post;
+  if extensions.crypt(p_delete_key, v_hash) = v_hash
+     or (v_post_hash is not null and extensions.crypt(p_delete_key, v_post_hash) = v_post_hash) then
+    delete from public.comments c where c.id = p_id;
+    return true;
+  end if;
+  return false;
+end;
+$$;
+
+-- コメントを通報する（返り値：新しく受け付けたら true）。1日に20件まで。ちがう3人で hidden
+create or replace function public.report_comment(p_id uuid, p_reason text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_n int;
+begin
+  if char_length(v_reason) < 1 or char_length(v_reason) > 300 then
+    raise exception '通報の理由は1〜300文字にしてください' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.comments c where c.id = p_id) then
+    raise exception 'このコメントは見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.comment_reports r where r.who = v_who and r.at > now() - interval '1 day') >= 20 then
+    raise exception '通報が続いています。しばらく待ってからにしてください' using errcode = 'P0001';
+  end if;
+  insert into private.comment_reports (comment_id, who, reason) values (p_id, v_who, v_reason) on conflict do nothing;
+  get diagnostics v_n = row_count;
+  if v_n = 0 then
+    return false;
+  end if;
+  if (select count(*) from private.comment_reports r where r.comment_id = p_id) >= 3 then
+    update public.comments c set hidden = true where c.id = p_id;
+  end if;
+  return true;
+end;
+$$;
+
 revoke all on function public.create_post(jsonb, text[], text) from public, anon, authenticated;
 revoke all on function public.delete_post(uuid, text) from public, anon, authenticated;
 grant execute on function public.create_post(jsonb, text[], text) to anon, authenticated;
@@ -423,6 +624,12 @@ grant execute on function public.rate_post(uuid, int) to anon, authenticated;
 grant execute on function public.unrate_post(uuid) to anon, authenticated;
 grant execute on function public.report_post(uuid, text) to anon, authenticated;
 grant execute on function public.debug_ip_source() to anon, authenticated;
+revoke all on function public.create_comment(uuid, text, text, text) from public, anon, authenticated;
+revoke all on function public.delete_comment(uuid, text) from public, anon, authenticated;
+revoke all on function public.report_comment(uuid, text) from public, anon, authenticated;
+grant execute on function public.create_comment(uuid, text, text, text) to anon, authenticated;
+grant execute on function public.delete_comment(uuid, text) to anon, authenticated;
+grant execute on function public.report_comment(uuid, text) to anon, authenticated;
 
 -- サイトから見える形を、すぐ新しくする
 notify pgrst, 'reload schema';

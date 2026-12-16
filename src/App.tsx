@@ -14,7 +14,9 @@ import {
   likePost,
   myPostKey,
   postDate,
+  reportPost,
   setLiked,
+  setReported,
   unlikePost,
 } from "./lib/posts";
 import { PartyList } from "./components/PartyList";
@@ -26,6 +28,7 @@ import { PostDialog } from "./components/PostDialog";
 import { Board } from "./components/Board";
 import { ReportDialog } from "./components/ReportDialog";
 import { RatingPanel } from "./components/RatingPanel";
+import { CommentsSection } from "./components/CommentsSection";
 import { DATA_CREDIT, DISCLAIMER, GAMEPEDIA_CREDIT } from "./credits";
 
 function initialState() {
@@ -311,6 +314,13 @@ export function App() {
                 >
                   {liked ? "♥" : "♡"} いいね {post.like_count}
                 </button>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => document.getElementById("comments")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                >
+                  コメント {post.comment_count}
+                </button>
                 <button type="button" className="btn primary small" onClick={saveShared}>
                   自分のリストに保存
                 </button>
@@ -408,6 +418,16 @@ export function App() {
                   />
                   <NotesEditor party={viewing} onChange={update} />
                 </div>
+
+                {shared && post && (
+                  <CommentsSection
+                    key={post.id}
+                    postId={post.id}
+                    count={post.comment_count}
+                    onCount={(n) => setPost((p) => (p && p.id === post.id ? { ...p, comment_count: n } : p))}
+                    onFlash={flash}
+                  />
+                )}
               </>
             )}
           </main>
@@ -433,8 +453,13 @@ export function App() {
       {dialog === "credits" && <CreditsDialog onClose={() => setDialog(null)} />}
       {dialog === "report" && post && (
         <ReportDialog
-          postId={post.id}
-          postName={post.name}
+          title="この投稿を通報する"
+          target={`投稿「${post.name}」`}
+          send={async (reason) => {
+            const fresh = await reportPost(post.id, reason);
+            setReported(post.id);
+            return fresh;
+          }}
           onClose={() => setDialog(null)}
           onDone={(msg) => {
             setDialog(null);
