@@ -66,6 +66,14 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
         <br />
         {GAMEPEDIA_CREDIT.note}
       </p>
+      <h3>みんなのパーティ（投稿）について</h3>
+      <ul className="about-list">
+        <li>投稿したパーティ（6体・そうび・個体値・得意／苦手・立ち回りのメモ）は、だれでも見られます。保存先は Supabase です。</li>
+        <li>削除用の合言葉は、元に戻せない形（ハッシュ）にして保存します。</li>
+        <li>連投を防ぐため、接続元（IPアドレス）を元に戻せない形にして、1日だけ記録します。IPアドレスそのものは保存しません。</li>
+        <li>ふさわしくない投稿は、管理者が消すことがあります。</li>
+        <li>自分で作ったパーティそのものは、このブラウザの中だけに保存され、投稿しない限りどこにも送られません。</li>
+      </ul>
       <h3>ライセンス</h3>
       <pre className="license">{TOGENYAN_MIT}</pre>
     </Modal>

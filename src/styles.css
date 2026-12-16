@@ -1063,3 +1063,13 @@ textarea {
   font-size: 0.8rem;
   white-space: pre-wrap;
 }
+
+/* ---- このツールについて：投稿の説明 */
+.about-list {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+  font-size: 0.9rem;
+}
+.about-list li {
+  margin: 2px 0;
+}
