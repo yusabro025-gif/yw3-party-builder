@@ -127,6 +127,15 @@ if (existsSync(gpFile)) {
     }
     if (Object.keys(moves).length) y.moves = moves;
   }
+  // 攻略大百科とちがう装備枠（ゆうさぶろうさんから教わったもの）。図鑑番号 → 装備枠の数
+  const EQUIP_SLOT_FIX = new Map([
+    [638, 2], // ワルノリン（攻略大百科は1つ。2026-12-17 に「装備枠は2つ」と教わった）
+  ]);
+  for (const [id, n] of EQUIP_SLOT_FIX) {
+    const y = yokai.find((z) => z.id === id);
+    if (y) y.equipSlots = n;
+    else problems.push(`装備枠を直す妖怪が無い: ${id}`);
+  }
   console.log(`攻略大百科: ${gp.size}件のうち ${joined}件を結びつけた（装備枠2つ: ${yokai.filter((y) => y.equipSlots === 2).length}匹）`);
 } else {
   console.log("攻略大百科のデータ（data-src/gamepedia/monsters.json）が無いので、ランク・種族・装備枠は入れない");

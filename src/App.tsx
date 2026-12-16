@@ -4,7 +4,19 @@ import { GENRE_SUGGESTIONS } from "./lib/data";
 import { duplicateParty, newParty, sanitizeParty } from "./lib/party";
 import { STORAGE_KEY, exportFile, importFile, loadCurrentId, loadParties, saveCurrentId, saveParties } from "./lib/storage";
 import { codeFromHash, decodeParty, fromCompact, shareUrl } from "./lib/share";
-import { type PostRow, deletePost, forgetMyPost, getPost, myPostKey, postDate } from "./lib/posts";
+import {
+  type PostRow,
+  deletePost,
+  forgetMyPost,
+  getPost,
+  isLiked,
+  isReported,
+  likePost,
+  myPostKey,
+  postDate,
+  setLiked,
+  unlikePost,
+} from "./lib/posts";
 import { PartyList } from "./components/PartyList";
 import { SlotGrid, slotLabel } from "./components/SlotGrid";
 import { MemberEditor } from "./components/MemberEditor";
@@ -12,6 +24,8 @@ import { NotesEditor } from "./components/NotesEditor";
 import { CreditsDialog, ImageDialog } from "./components/Dialogs";
 import { PostDialog } from "./components/PostDialog";
 import { Board } from "./components/Board";
+import { ReportDialog } from "./components/ReportDialog";
+import { RatingPanel } from "./components/RatingPanel";
 import { DATA_CREDIT, DISCLAIMER, GAMEPEDIA_CREDIT } from "./credits";
 
 function initialState() {
@@ -35,7 +49,10 @@ export function App() {
   const [post, setPost] = useState<PostRow | null>(null);
   const [view, setView] = useState<"mine" | "board">(() => (location.hash === "#posts" ? "board" : "mine"));
   const [slot, setSlot] = useState(0);
-  const [dialog, setDialog] = useState<"image" | "credits" | "post" | null>(null);
+  const [dialog, setDialog] = useState<"image" | "credits" | "post" | "report" | null>(null);
+  /** 表示中の投稿に、このブラウザでいいねしたか */
+  const [liked, setLikedState] = useState(false);
+  const [liking, setLiking] = useState(false);
   const [toast, setToast] = useState<string>("");
   const [shareText, setShareText] = useState<string>("");
 
@@ -90,6 +107,7 @@ export function App() {
             if (my !== seq) return;
             setShared(fromCompact(row.party));
             setPost(row);
+            setLikedState(isLiked(row.id));
             setSlot(0);
           })
           .catch((e: unknown) => {
@@ -193,6 +211,27 @@ export function App() {
     }
   };
 
+  const toggleLike = async () => {
+    if (!post || liking) return;
+    const next = !liked;
+    const id = post.id;
+    setLiking(true);
+    // 先に見た目を変えて、失敗したら戻す
+    setLikedState(next);
+    setPost((p) => (p && p.id === id ? { ...p, like_count: Math.max(0, p.like_count + (next ? 1 : -1)) } : p));
+    try {
+      const n = next ? await likePost(id) : await unlikePost(id);
+      setLiked(id, next);
+      setPost((p) => (p && p.id === id ? { ...p, like_count: n } : p));
+    } catch (e) {
+      setLikedState(!next);
+      setPost((p) => (p && p.id === id ? { ...p, like_count: Math.max(0, p.like_count + (next ? -1 : 1)) } : p));
+      flash(e instanceof Error ? e.message : "いいねできませんでした");
+    } finally {
+      setLiking(false);
+    }
+  };
+
   const copyText = async (text: string, done: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -262,16 +301,38 @@ export function App() {
                 <span>
                   みんなのパーティ：「{post.name}」（{post.author || "名無し"}・{postDate(post.created_at)}）を表示しています。
                 </span>
+                <button
+                  type="button"
+                  className={`btn small like${liked ? " on" : ""}`}
+                  onClick={toggleLike}
+                  disabled={liking}
+                  aria-pressed={liked}
+                  title={liked ? "いいねを取り消す" : "いいねする"}
+                >
+                  {liked ? "♥" : "♡"} いいね {post.like_count}
+                </button>
                 <button type="button" className="btn primary small" onClick={saveShared}>
                   自分のリストに保存
                 </button>
                 <button type="button" className="btn small" onClick={goBoard}>
                   一覧にもどる
                 </button>
+                <button type="button" className="btn ghost small" onClick={() => setDialog("report")} disabled={isReported(post.id)}>
+                  {isReported(post.id) ? "通報済み" : "通報"}
+                </button>
                 <button type="button" className="btn ghost small danger" onClick={removePost}>
                   投稿を削除
                 </button>
               </div>
+            )}
+            {shared && post && (
+              <RatingPanel
+                key={post.id}
+                postId={post.id}
+                counts={post.rating_counts}
+                onCounts={(c) => setPost((p) => (p && p.id === post.id ? { ...p, rating_counts: c } : p))}
+                onError={flash}
+              />
             )}
             {shared && !post && (
               <div className="banner">
@@ -370,6 +431,17 @@ export function App() {
 
       {dialog === "image" && viewing && <ImageDialog party={viewing} onClose={() => setDialog(null)} />}
       {dialog === "credits" && <CreditsDialog onClose={() => setDialog(null)} />}
+      {dialog === "report" && post && (
+        <ReportDialog
+          postId={post.id}
+          postName={post.name}
+          onClose={() => setDialog(null)}
+          onDone={(msg) => {
+            setDialog(null);
+            flash(msg);
+          }}
+        />
+      )}
       {dialog === "post" && current && !shared && (
         <PostDialog
           party={current}

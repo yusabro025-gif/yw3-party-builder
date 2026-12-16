@@ -1,5 +1,5 @@
 // 「みんなのパーティ」：Supabase の Data API（PostgREST）を直接呼ぶ。
-// 書き込みは create_post / delete_post の2つの関数だけ（supabase/schema.sql）。
+// 書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post の関数だけ（supabase/schema.sql）。
 import type { Party } from "../types";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "../config";
 import { toCompact } from "./share";
@@ -13,13 +13,17 @@ export interface PostRow {
   author: string;
   yokai_ids: number[];
   formations: string[];
+  /** いいねの数 */
+  like_count: number;
+  /** 星の評価の内訳：[星1の数, 星2の数, 星3の数, 星4の数, 星5の数]（いいねとは別） */
+  rating_counts: number[];
   /** 共有URLと同じ形（fromCompact で読む） */
   party: unknown;
 }
 
 export class PostError extends Error {}
 
-const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,party";
+const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,like_count,rating_counts,party";
 export const PAGE_SIZE = 24;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPostId = (s: string) => UUID.test(s);
@@ -65,6 +69,8 @@ function toRow(v: unknown): PostRow | null {
     author: str(r.author),
     yokai_ids: Array.isArray(r.yokai_ids) ? r.yokai_ids.filter((x): x is number => typeof x === "number") : [],
     formations: Array.isArray(r.formations) ? r.formations.filter((x): x is string => typeof x === "string") : [],
+    like_count: typeof r.like_count === "number" ? r.like_count : 0,
+    rating_counts: toCounts(r.rating_counts),
     party: r.party,
   };
 }
@@ -77,10 +83,13 @@ export interface PostFilter {
   tribe?: string;
   /** 自分の投稿だけ */
   ids?: string[];
+  /** 並び順：新しい順（ふつう）か、いいねが多い順 */
+  sort?: "new" | "popular";
 }
 
 export async function listPosts(f: PostFilter, offset = 0): Promise<{ rows: PostRow[]; more: boolean }> {
-  const q = new URLSearchParams({ select: COLUMNS, order: "created_at.desc", limit: String(PAGE_SIZE + 1), offset: String(offset) });
+  const order = f.sort === "popular" ? "like_count.desc,created_at.desc" : "created_at.desc";
+  const q = new URLSearchParams({ select: COLUMNS, order, limit: String(PAGE_SIZE + 1), offset: String(offset) });
   if (f.genre) q.set("genre", `eq.${f.genre}`);
   if (f.yokaiId != null) q.set("yokai_ids", `cs.{${Math.trunc(f.yokaiId)}}`);
   if (f.tribe) q.set("formations", `ov.{"${f.tribe}の陣","真・${f.tribe}の陣"}`);
@@ -116,6 +125,57 @@ export async function deletePost(id: string, deleteKey: string): Promise<boolean
   const ok = await call("rpc/delete_post", { method: "POST", body: JSON.stringify({ p_id: id, p_delete_key: deleteKey }) });
   return ok === true;
 }
+
+/** いいねする。返り値は、いいねの数 */
+export async function likePost(id: string): Promise<number> {
+  const n = await call("rpc/like_post", { method: "POST", body: JSON.stringify({ p_id: id }) });
+  if (typeof n !== "number") throw new PostError("いいねできたか確かめられませんでした");
+  return n;
+}
+
+/** いいねを取り消す。返り値は、いいねの数 */
+export async function unlikePost(id: string): Promise<number> {
+  const n = await call("rpc/unlike_post", { method: "POST", body: JSON.stringify({ p_id: id }) });
+  if (typeof n !== "number") throw new PostError("取り消せたか確かめられませんでした");
+  return n;
+}
+
+// ---- 星の評価（1〜5の整数。いいねとは別に数える。評価の高い順の並べ替えは作らない）
+const toCounts = (v: unknown): number[] =>
+  [0, 1, 2, 3, 4].map((i) => (Array.isArray(v) && typeof v[i] === "number" && v[i] > 0 ? Math.floor(v[i]) : 0));
+
+/** 件数と平均（件数0なら平均は null） */
+export function ratingSummary(counts: number[]): { total: number; avg: number | null } {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const sum = counts.reduce((a, c, i) => a + c * (i + 1), 0);
+  return { total, avg: total ? sum / total : null };
+}
+
+/** 平均を小数第1位まで（例 4.3）。件数0なら「―」 */
+export const formatAvg = (avg: number | null) => (avg == null ? "―" : (Math.round(avg * 10) / 10).toFixed(1));
+
+/** 星をつける（つけ直すと置きかわる）。返り値は内訳 */
+export async function ratePost(id: string, stars: number): Promise<number[]> {
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new PostError("評価は星1〜5で選んでください");
+  const c = await call("rpc/rate_post", { method: "POST", body: JSON.stringify({ p_id: id, p_stars: stars }) });
+  if (!Array.isArray(c)) throw new PostError("評価できたか確かめられませんでした");
+  return toCounts(c);
+}
+
+/** 評価を取り消す。返り値は内訳 */
+export async function unratePost(id: string): Promise<number[]> {
+  const c = await call("rpc/unrate_post", { method: "POST", body: JSON.stringify({ p_id: id }) });
+  if (!Array.isArray(c)) throw new PostError("取り消せたか確かめられませんでした");
+  return toCounts(c);
+}
+
+/** 通報する。新しく受け付けたら true、同じ接続元からの2回目なら false */
+export async function reportPost(id: string, reason: string): Promise<boolean> {
+  const ok = await call("rpc/report_post", { method: "POST", body: JSON.stringify({ p_id: id, p_reason: reason }) });
+  return ok === true;
+}
+
+export const REPORT_REASONS = ["悪口・いやがらせ", "個人情報が書いてある", "妖怪ウォッチ3と関係ない内容・宣伝", "その他"];
 
 /** 削除用の合言葉を作る（まぎらわしい文字は使わない） */
 export function randomKey(len = 8): string {
@@ -153,6 +213,54 @@ function saveMyPosts(list: MyPost[]) {
 export const rememberMyPost = (p: MyPost) => saveMyPosts([p, ...loadMyPosts().filter((x) => x.id !== p.id)]);
 export const forgetMyPost = (id: string) => saveMyPosts(loadMyPosts().filter((x) => x.id !== id));
 export const myPostKey = (id: string) => loadMyPosts().find((x) => x.id === id)?.key;
+
+// ---- このブラウザで、いいね・通報したもの（ボタンの表示に使う）
+const LIKED_KEY = "yw3-party-builder.liked.v1";
+const REPORTED_KEY = "yw3-party-builder.reported.v1";
+function loadIds(key: string): string[] {
+  try {
+    const arr = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string" && isPostId(x)).slice(0, 2000) : [];
+  } catch {
+    return [];
+  }
+}
+function setId(key: string, id: string, on: boolean) {
+  const rest = loadIds(key).filter((x) => x !== id);
+  try {
+    localStorage.setItem(key, JSON.stringify(on ? [id, ...rest].slice(0, 2000) : rest));
+  } catch {
+    /* 保存できなくても、サーバー側の記録は済んでいる */
+  }
+}
+export const isLiked = (id: string) => loadIds(LIKED_KEY).includes(id);
+export const setLiked = (id: string, on: boolean) => setId(LIKED_KEY, id, on);
+export const isReported = (id: string) => loadIds(REPORTED_KEY).includes(id);
+export const setReported = (id: string) => setId(REPORTED_KEY, id, true);
+
+// このブラウザでつけた星（投稿ID → 1〜5）
+const RATED_KEY = "yw3-party-builder.rated.v1";
+function loadRated(): Record<string, number> {
+  try {
+    const o = JSON.parse(localStorage.getItem(RATED_KEY) ?? "{}");
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    return Object.fromEntries(
+      Object.entries(o).filter(([k, v]) => isPostId(k) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5),
+    ) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+export const myRating = (id: string): number | null => loadRated()[id] ?? null;
+export function setMyRating(id: string, stars: number | null) {
+  const { [id]: _drop, ...rest } = loadRated();
+  const next = stars ? { [id]: stars, ...rest } : rest;
+  try {
+    localStorage.setItem(RATED_KEY, JSON.stringify(Object.fromEntries(Object.entries(next).slice(0, 2000))));
+  } catch {
+    /* 保存できなくても、サーバー側の記録は済んでいる */
+  }
+}
 
 export function postDate(iso: string): string {
   const d = new Date(iso);

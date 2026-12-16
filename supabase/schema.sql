@@ -5,9 +5,13 @@
 --
 -- しくみ
 --   ・投稿は public.posts に入る。誰でも読める（hidden = true の行は見えない）
---   ・書き込みは create_post / delete_post の2つの関数を通すだけ。表へ直接は書けない
---   ・削除用の合言葉と、連投を止めるための記録は private スキーマに置く（サイトからは見えない）
---   ・IPアドレスはそのまま残さない。秘密の値と混ぜたハッシュだけを1日だけ残す
+--   ・書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post の関数を通すだけ。表へ直接は書けない
+--   ・削除用の合言葉・連投の記録・いいね／評価／通報の記録は private スキーマに置く（サイトからは見えない）
+--   ・IPアドレスはそのまま残さない。秘密の値と混ぜたハッシュにする（連投の記録は1日で消す）
+--   ・いいね：同じ接続元は1つの投稿に1回まで。posts.like_count に数を持つ（人気順に使う）
+--   ・評価：1〜5の星（整数）。同じ接続元は1つの投稿に1つ（つけ直すと置きかわる）。posts.rating_counts に星ごとの数を持つ
+--     （[1]＝星1の数 … [5]＝星5の数。平均はサイトで計算する。評価の高い順の並べ替えは作らない）
+--   ・通報：同じ接続元は1つの投稿に1回まで。ちがう3人から通報されると、自動で hidden になる
 --   ・管理：Table Editor で posts の行を消すか、hidden にチェックを入れて隠す
 
 create extension if not exists pgcrypto with schema extensions;
@@ -30,6 +34,9 @@ create index if not exists posts_created_at_idx on public.posts (created_at desc
 create index if not exists posts_genre_idx on public.posts (genre);
 create index if not exists posts_yokai_ids_idx on public.posts using gin (yokai_ids);
 create index if not exists posts_formations_idx on public.posts using gin (formations);
+alter table public.posts add column if not exists like_count int not null default 0;  -- いいねの数
+create index if not exists posts_like_count_idx on public.posts (like_count desc, created_at desc);
+alter table public.posts add column if not exists rating_counts int[] not null default '{0,0,0,0,0}';  -- 星1〜5それぞれの数
 
 alter table public.posts enable row level security;
 drop policy if exists "posts_read" on public.posts;
@@ -62,10 +69,54 @@ insert into private.config (salt)
 values (encode(extensions.gen_random_bytes(16), 'hex'))
 on conflict (id) do nothing;
 
+create table if not exists private.post_likes (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  who text not null,                           -- 接続元のハッシュ
+  at timestamptz not null default now(),
+  primary key (post_id, who)
+);
+create index if not exists post_likes_who_idx on private.post_likes (who, at);
+create table if not exists private.post_ratings (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  who text not null,                           -- 接続元のハッシュ
+  stars smallint not null check (stars between 1 and 5),
+  at timestamptz not null default now(),
+  primary key (post_id, who)
+);
+create index if not exists post_ratings_who_idx on private.post_ratings (who, at);
+create table if not exists private.post_reports (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  who text not null,                           -- 接続元のハッシュ
+  at timestamptz not null default now(),
+  reason text not null,                        -- 通報の理由
+  primary key (post_id, who)
+);
+create index if not exists post_reports_who_idx on private.post_reports (who, at);
+
 alter table private.post_keys enable row level security;
 alter table private.post_log enable row level security;
 alter table private.config enable row level security;
+alter table private.post_likes enable row level security;
+alter table private.post_ratings enable row level security;
+alter table private.post_reports enable row level security;
 revoke all on all tables in schema private from public, anon, authenticated;
+
+-- 接続元のハッシュ（IPアドレスそのものは残さない）。Cloudflare が付ける cf-connecting-ip を優先する
+create or replace function private.client_who()
+returns text
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_headers json := nullif(current_setting('request.headers', true), '')::json;
+  v_ip text;
+begin
+  v_ip := coalesce(v_headers ->> 'cf-connecting-ip', btrim(split_part(v_headers ->> 'x-forwarded-for', ',', 1)), '');
+  return (select encode(extensions.digest(v_ip || ':' || c.salt, 'sha256'), 'hex') from private.config c where c.id = 1);
+end;
+$$;
+revoke all on function private.client_who() from public, anon, authenticated;
 
 -- ============================================================
 -- 投稿する
@@ -86,9 +137,7 @@ declare
   v_author text;
   v_ids int[];
   v_forms text[] := coalesce(p_formations, '{}');
-  v_headers json;
-  v_ip text;
-  v_who text;
+  v_who text := private.client_who();
   v_id uuid;
 begin
   if p_party is null or jsonb_typeof(p_party) <> 'object' then
@@ -133,11 +182,6 @@ begin
   end if;
 
   -- 連投の制限：同じ人（IPのハッシュ）は10分に3件・1日に20件まで。全体で1時間に300件まで
-  v_headers := nullif(current_setting('request.headers', true), '')::json;
-  v_ip := coalesce(v_headers ->> 'cf-connecting-ip', btrim(split_part(v_headers ->> 'x-forwarded-for', ',', 1)), '');
-  select encode(extensions.digest(v_ip || ':' || c.salt, 'sha256'), 'hex') into v_who
-    from private.config c where c.id = 1;
-
   delete from private.post_log where at < now() - interval '1 day';
   if (select count(*) from private.post_log l where l.who = v_who and l.at > now() - interval '10 minutes') >= 3
      or (select count(*) from private.post_log l where l.who = v_who) >= 20 then
@@ -183,10 +227,202 @@ begin
 end;
 $$;
 
+-- ============================================================
+-- いいね（返り値：いいねの数）
+--   同じ接続元は1つの投稿に1回まで。1時間に100件まで
+-- ============================================================
+create or replace function public.like_post(p_id uuid)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_n int;
+  v_count int;
+begin
+  if not exists (select 1 from public.posts p where p.id = p_id and not p.hidden) then
+    raise exception 'この投稿は見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.post_likes l where l.who = v_who and l.at > now() - interval '1 hour') >= 100 then
+    raise exception 'いいねが続いています。しばらく待ってからにしてください' using errcode = 'P0001';
+  end if;
+  insert into private.post_likes (post_id, who) values (p_id, v_who) on conflict do nothing;
+  get diagnostics v_n = row_count;
+  if v_n > 0 then
+    update public.posts p set like_count = p.like_count + 1 where p.id = p_id returning p.like_count into v_count;
+  else
+    select p.like_count into v_count from public.posts p where p.id = p_id;
+  end if;
+  return v_count;
+end;
+$$;
+
+-- いいねを取り消す（返り値：いいねの数）
+create or replace function public.unlike_post(p_id uuid)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_n int;
+  v_count int;
+begin
+  delete from private.post_likes l where l.post_id = p_id and l.who = v_who;
+  get diagnostics v_n = row_count;
+  if v_n > 0 then
+    update public.posts p set like_count = greatest(0, p.like_count - 1) where p.id = p_id returning p.like_count into v_count;
+  else
+    select p.like_count into v_count from public.posts p where p.id = p_id;
+  end if;
+  return coalesce(v_count, 0);
+end;
+$$;
+
+-- ============================================================
+-- 星の評価（返り値：星1〜5それぞれの数）
+--   星は1〜5の整数。同じ接続元は1つの投稿に1つで、つけ直すと置きかわる。1時間に100件まで
+-- ============================================================
+create or replace function public.rate_post(p_id uuid, p_stars int)
+returns int[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_counts int[];
+  v_old smallint;
+begin
+  if p_stars is null or p_stars < 1 or p_stars > 5 then
+    raise exception '評価は星1〜5で選んでください' using errcode = '22023';
+  end if;
+  -- 同じ投稿への評価が同時に来ても数がずれないよう、投稿の行を押さえてから数える
+  select p.rating_counts into v_counts from public.posts p where p.id = p_id and not p.hidden for update;
+  if not found then
+    raise exception 'この投稿は見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.post_ratings r where r.who = v_who and r.at > now() - interval '1 hour') >= 100 then
+    raise exception '評価が続いています。しばらく待ってからにしてください' using errcode = 'P0001';
+  end if;
+  select r.stars into v_old from private.post_ratings r where r.post_id = p_id and r.who = v_who;
+  if v_old = p_stars then
+    return v_counts;
+  end if;
+  if v_old is null then
+    insert into private.post_ratings (post_id, who, stars) values (p_id, v_who, p_stars);
+  else
+    update private.post_ratings r set stars = p_stars, at = now() where r.post_id = p_id and r.who = v_who;
+    v_counts[v_old] := greatest(0, v_counts[v_old] - 1);
+  end if;
+  v_counts[p_stars] := v_counts[p_stars] + 1;
+  update public.posts p set rating_counts = v_counts where p.id = p_id;
+  return v_counts;
+end;
+$$;
+
+-- 評価を取り消す（返り値：星1〜5それぞれの数）
+create or replace function public.unrate_post(p_id uuid)
+returns int[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_counts int[];
+  v_old smallint;
+begin
+  select p.rating_counts into v_counts from public.posts p where p.id = p_id for update;
+  if not found then
+    return '{0,0,0,0,0}';
+  end if;
+  delete from private.post_ratings r where r.post_id = p_id and r.who = v_who returning r.stars into v_old;
+  if v_old is not null then
+    v_counts[v_old] := greatest(0, v_counts[v_old] - 1);
+    update public.posts p set rating_counts = v_counts where p.id = p_id;
+  end if;
+  return v_counts;
+end;
+$$;
+
+-- ============================================================
+-- 通報（返り値：新しく受け付けたら true、同じ接続元からの2回目なら false）
+--   理由は1〜300文字。1日に20件まで。ちがう3人から通報されたら、自動で hidden にする
+-- ============================================================
+create or replace function public.report_post(p_id uuid, p_reason text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_who text := private.client_who();
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_n int;
+begin
+  if char_length(v_reason) < 1 or char_length(v_reason) > 300 then
+    raise exception '通報の理由は1〜300文字にしてください' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.posts p where p.id = p_id) then
+    raise exception 'この投稿は見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.post_reports r where r.who = v_who and r.at > now() - interval '1 day') >= 20 then
+    raise exception '通報が続いています。しばらく待ってからにしてください' using errcode = 'P0001';
+  end if;
+  insert into private.post_reports (post_id, who, reason) values (p_id, v_who, v_reason) on conflict do nothing;
+  get diagnostics v_n = row_count;
+  if v_n = 0 then
+    return false;
+  end if;
+  if (select count(*) from private.post_reports r where r.post_id = p_id) >= 3 then
+    update public.posts p set hidden = true where p.id = p_id;
+  end if;
+  return true;
+end;
+$$;
+
+-- ============================================================
+-- 確認用：接続元の情報がどの見出しで届いているか（IPアドレスそのものは返さない）
+-- ============================================================
+create or replace function public.debug_ip_source()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  h json := nullif(current_setting('request.headers', true), '')::json;
+  xff text[] := string_to_array(h ->> 'x-forwarded-for', ',');
+begin
+  return format('cf-connecting-ip:%s / x-forwarded-for:%s件 / 先頭がcfと同じ:%s',
+    case when h ->> 'cf-connecting-ip' is null then 'なし' else 'あり' end,
+    coalesce(array_length(xff, 1), 0),
+    case when h ->> 'cf-connecting-ip' is null or xff is null then '―'
+         when btrim(xff[1]) = h ->> 'cf-connecting-ip' then 'はい' else 'いいえ' end);
+end;
+$$;
+
 revoke all on function public.create_post(jsonb, text[], text) from public, anon, authenticated;
 revoke all on function public.delete_post(uuid, text) from public, anon, authenticated;
 grant execute on function public.create_post(jsonb, text[], text) to anon, authenticated;
 grant execute on function public.delete_post(uuid, text) to anon, authenticated;
+revoke all on function public.like_post(uuid) from public, anon, authenticated;
+revoke all on function public.unlike_post(uuid) from public, anon, authenticated;
+revoke all on function public.rate_post(uuid, int) from public, anon, authenticated;
+revoke all on function public.unrate_post(uuid) from public, anon, authenticated;
+revoke all on function public.report_post(uuid, text) from public, anon, authenticated;
+revoke all on function public.debug_ip_source() from public, anon, authenticated;
+grant execute on function public.like_post(uuid) to anon, authenticated;
+grant execute on function public.unlike_post(uuid) to anon, authenticated;
+grant execute on function public.rate_post(uuid, int) to anon, authenticated;
+grant execute on function public.unrate_post(uuid) to anon, authenticated;
+grant execute on function public.report_post(uuid, text) to anon, authenticated;
+grant execute on function public.debug_ip_source() to anon, authenticated;
 
 -- サイトから見える形を、すぐ新しくする
 notify pgrst, 'reload schema';

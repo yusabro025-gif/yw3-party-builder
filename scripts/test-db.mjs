@@ -69,5 +69,64 @@ check("hidden の投稿は見えない", (await asAnon("select count(*)::int as 
 const ipStored = (await db.query("select who from private.post_log")).rows.map((r) => r.who);
 check("IPはそのまま残っていない", ipStored.every((w) => /^[0-9a-f]{64}$/.test(w)) && !ipStored.some((w) => w.includes("203.0.113")));
 
+// ---- いいね
+const tgt = (await post(party("いいね用", [1, 2, 3, null, null, null]), [], "abcdef12", "192.0.2.100")).rows[0].id;
+const like = (ip) => asAnon("select public.like_post($1::uuid) as n", [tgt], ip);
+const unlike = (ip) => asAnon("select public.unlike_post($1::uuid) as n", [tgt], ip);
+check("いいねできる", (await like("198.51.100.1")).rows?.[0]?.n === 1);
+check("同じ人の2回目は数えない", (await like("198.51.100.1")).rows?.[0]?.n === 1);
+check("別の人のいいねは数える", (await like("198.51.100.2")).rows?.[0]?.n === 2);
+check("一覧の like_count に出る", (await asAnon("select like_count from public.posts where id = $1", [tgt])).rows?.[0]?.like_count === 2);
+check("いいねを取り消せる", (await unlike("198.51.100.1")).rows?.[0]?.n === 1);
+check("していない人の取り消しは数を変えない", (await unlike("198.51.100.9")).rows?.[0]?.n === 1);
+check("like_count は直接書き換えられない", !!(await asAnon("update public.posts set like_count = 999 where id = $1", [tgt])).error);
+check("いいねの記録は読めない", !!(await asAnon("select * from private.post_likes")).error);
+check("ない投稿にはいいねできない", /見つかりません/.test((await asAnon("select public.like_post('00000000-0000-4000-8000-000000000000'::uuid)")).error ?? ""));
+check("人気順に並べられる", (await asAnon("select name from public.posts order by like_count desc, created_at desc limit 1")).rows?.[0]?.name === "いいね用");
+
+// ---- 星の評価（いいねとは別）
+const rate = (ip, n) => asAnon("select public.rate_post($1::uuid, $2::int) as c", [tgt, n], ip);
+const counts = async () => (await asAnon("select rating_counts as c from public.posts where id = $1", [tgt])).rows?.[0]?.c?.join(",");
+check("はじめは評価0件", (await counts()) === "0,0,0,0,0");
+check("星5をつけられる", (await rate("198.51.100.1", 5)).rows?.[0]?.c?.join(",") === "0,0,0,0,1");
+await rate("198.51.100.2", 3);
+await rate("198.51.100.3", 4);
+check("星ごとの数（内訳）が出る", (await counts()) === "0,0,1,1,1");
+check("つけ直すと置きかわる（件数は増えない）", (await rate("198.51.100.1", 2)).rows?.[0]?.c?.join(",") === "0,1,1,1,0");
+check("同じ星をもう一度つけても変わらない", (await rate("198.51.100.1", 2)).rows?.[0]?.c?.join(",") === "0,1,1,1,0");
+check("星0は断る", /星1〜5/.test((await rate("198.51.100.4", 0)).error ?? ""));
+check("星6は断る", /星1〜5/.test((await rate("198.51.100.4", 6)).error ?? ""));
+check("小数の星は断る", !!(await asAnon("select public.rate_post($1::uuid, 4.5::numeric)", [tgt], "198.51.100.4")).error || (await counts()) === "0,1,1,1,0");
+check("評価を取り消せる", (await asAnon("select public.unrate_post($1::uuid) as c", [tgt], "198.51.100.3")).rows?.[0]?.c?.join(",") === "0,1,1,0,0");
+check("していない人の取り消しは数を変えない", (await asAnon("select public.unrate_post($1::uuid) as c", [tgt], "198.51.100.9")).rows?.[0]?.c?.join(",") === "0,1,1,0,0");
+check("評価といいねは別に数える", (await asAnon("select like_count from public.posts where id = $1", [tgt])).rows?.[0]?.like_count === 1);
+check("rating_counts は直接書き換えられない", !!(await asAnon("update public.posts set rating_counts = '{9,9,9,9,9}' where id = $1", [tgt])).error);
+check("評価の記録は読めない", !!(await asAnon("select * from private.post_ratings")).error);
+check("ない投稿には評価できない", /見つかりません/.test((await asAnon("select public.rate_post('00000000-0000-4000-8000-000000000000'::uuid, 3)")).error ?? ""));
+
+// ---- 通報
+const report = (ip, reason = "悪口・いやがらせ") => asAnon("select public.report_post($1::uuid, $2) as ok", [tgt, reason], ip);
+check("通報できる", (await report("203.0.113.21")).rows?.[0]?.ok === true);
+check("同じ人の2回目は受け付けない", (await report("203.0.113.21")).rows?.[0]?.ok === false);
+check("理由が空だと断る", /理由/.test((await report("203.0.113.22", "  ")).error ?? ""));
+check("通報の記録は読めない", !!(await asAnon("select * from private.post_reports")).error);
+await report("203.0.113.22");
+check("2人の通報ではまだ見える", (await asAnon("select count(*)::int as n from public.posts where id = $1", [tgt])).rows?.[0]?.n === 1);
+await report("203.0.113.23");
+check("3人から通報されると自動で隠れる", (await asAnon("select count(*)::int as n from public.posts where id = $1", [tgt])).rows?.[0]?.n === 0);
+check("隠れた投稿にはいいねできない", /見つかりません/.test((await like("198.51.100.3")).error ?? ""));
+check("隠れた投稿には評価できない", /見つかりません/.test((await rate("198.51.100.5", 4)).error ?? ""));
+await db.exec(`delete from private.post_reports where post_id = '${tgt}'; update public.posts set hidden = false where id = '${tgt}';`);
+check("管理者が確認して戻せる", (await asAnon("select count(*)::int as n from public.posts where id = $1", [tgt])).rows?.[0]?.n === 1);
+
+// ---- 接続元の確かめ
+const dbg = (await asAnon("select public.debug_ip_source() as s")).rows?.[0]?.s ?? "";
+check("確認用の関数はIPを返さない", /x-forwarded-for:2件/.test(dbg) && !/203\.0\.113|10\.0\.0/.test(dbg), dbg);
+check("接続元のハッシュ関数は直接呼べない", !!(await asAnon("select private.client_who()")).error);
+await db.exec(`reset role; select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.77","x-forwarded-for":"6.6.6.6, 192.0.2.77"}', false);`);
+const whoCf = (await db.query("select private.client_who() as w")).rows[0].w;
+await db.exec(`select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.77","x-forwarded-for":"7.7.7.7, 192.0.2.77"}', false);`);
+check("cf-connecting-ip があれば、先頭の偽のIPにだまされない", whoCf === (await db.query("select private.client_who() as w")).rows[0].w);
+
 console.log(`\n${ng === 0 ? "全部OK" : "失敗あり"}（${ok}件OK・${ng}件NG）`);
 process.exit(ng ? 1 : 0);

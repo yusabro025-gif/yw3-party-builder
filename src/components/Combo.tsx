@@ -19,6 +19,7 @@ interface Props {
   /** 自由入力を許すとき、確定した文字を渡す */
   onFree?: (text: string) => void;
   onClear?: () => void;
+  /** 一度に並べる候補の数。下までスクロールすると、同じ数ずつ続きを出す */
   max?: number;
   ariaLabel: string;
 }
@@ -27,19 +28,25 @@ export function Combo({ value, options, placeholder, onPick, onFree, onClear, ma
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [limit, setLimit] = useState(max);
   const listId = useId();
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => setText(value), [value]);
 
-  const shown = useMemo(() => {
+  const hits = useMemo(() => {
     const q = text === value ? "" : text;
     const hit = options.filter((o) => matches(q, o.label, ...(o.search ?? [])));
     if (q) hit.sort((a, b) => rank(q, a.label, ...(a.search ?? []).slice(0, 2)) - rank(q, b.label, ...(b.search ?? []).slice(0, 2)));
-    return hit.slice(0, max);
-  }, [text, value, options, max]);
+    return hit;
+  }, [text, value, options]);
+  const shown = hits.slice(0, limit);
+  const more = () => setLimit((n) => (n < hits.length ? n + max : n));
 
-  useEffect(() => setActive(0), [text]);
+  useEffect(() => {
+    setActive(0);
+    setLimit(max);
+  }, [text, max]);
 
   const commitFree = () => {
     if (onFree && text !== value) onFree(text.trim());
@@ -84,7 +91,10 @@ export function Combo({ value, options, placeholder, onPick, onFree, onClear, ma
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setOpen(true);
-              setActive((a) => Math.min(a + 1, shown.length - 1));
+              setActive((a) => {
+                if (a + 1 >= shown.length - 1) more();
+                return Math.min(a + 1, hits.length - 1);
+              });
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActive((a) => Math.max(a - 1, 0));
@@ -108,7 +118,16 @@ export function Combo({ value, options, placeholder, onPick, onFree, onClear, ma
         )}
       </div>
       {open && shown.length > 0 && (
-        <ul className="combo-list" id={listId} role="listbox">
+        <ul
+          className="combo-list"
+          id={listId}
+          role="listbox"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            // 下の端に近づいたら続きを出す
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) more();
+          }}
+        >
           {shown.map((o, i) => (
             <li key={o.key} role="option" aria-selected={i === active}>
               <button
@@ -123,6 +142,13 @@ export function Combo({ value, options, placeholder, onPick, onFree, onClear, ma
               </button>
             </li>
           ))}
+          {shown.length < hits.length && (
+            <li className="combo-more" aria-hidden="true">
+              <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={more}>
+                続きを表示（あと{hits.length - shown.length}件）
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>

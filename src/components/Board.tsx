@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { GENRE_SUGGESTIONS, TRIBES, displayName, yokaiById } from "../lib/data";
 import { fromCompact } from "../lib/share";
-import { type PostFilter, type PostRow, listPosts, loadMyPosts, postDate } from "../lib/posts";
+import { type PostFilter, type PostRow, formatAvg, listPosts, loadMyPosts, postDate, ratingSummary } from "../lib/posts";
 import { YOKAI_OPTIONS } from "../lib/yokaiOptions";
 import { Combo } from "./Combo";
 
@@ -15,12 +15,13 @@ export function Board({ onOpen }: Props) {
   const [yokaiId, setYokaiId] = useState<number | null>(null);
   const [tribe, setTribe] = useState("");
   const [mineOnly, setMineOnly] = useState(false);
+  const [sort, setSort] = useState<"new" | "popular">("new");
   const [rows, setRows] = useState<PostRow[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const filter: PostFilter = { genre, yokaiId, tribe, ids: mineOnly ? loadMyPosts().map((p) => p.id) : undefined };
+  const filter: PostFilter = { genre, yokaiId, tribe, ids: mineOnly ? loadMyPosts().map((p) => p.id) : undefined, sort };
   const filterKey = JSON.stringify(filter);
 
   useEffect(() => {
@@ -59,6 +60,13 @@ export function Board({ onOpen }: Props) {
         <h2>みんなのパーティ</h2>
         <p className="hint">投稿されたパーティを見たり、自分のリストに保存して使ったりできます。自分のパーティは、編集画面の「みんなに投稿」から載せられます。</p>
         <div className="board-filters">
+          <label className="field">
+            <span>並び順</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value === "popular" ? "popular" : "new")}>
+              <option value="new">新しい順</option>
+              <option value="popular">人気順（いいねが多い順）</option>
+            </select>
+          </label>
           <label className="field">
             <span>ジャンル</span>
             <select value={genre} onChange={(e) => setGenre(e.target.value)}>
@@ -145,6 +153,7 @@ export function Board({ onOpen }: Props) {
 function PostCard({ row, onOpen }: { row: PostRow; onOpen: () => void }) {
   const p = fromCompact(row.party);
   const names = p.members.map((m) => displayName(yokaiById(m.yokaiId)) || "―");
+  const { total, avg } = ratingSummary(row.rating_counts);
   return (
     <button type="button" className="post-card" onClick={onOpen}>
       <span className="post-title">
@@ -152,7 +161,18 @@ function PostCard({ row, onOpen }: { row: PostRow; onOpen: () => void }) {
         {row.name}
       </span>
       <span className="post-by">
-        {row.author || "名無し"}・{postDate(row.created_at)}
+        <span>
+          {row.author || "名無し"}・{postDate(row.created_at)}
+        </span>
+        <span className="post-scores">
+          <span className="post-stars" aria-label={total ? `評価 ${formatAvg(avg)}（${total}件）` : "評価なし"}>
+            ★ {formatAvg(avg)}
+            {total > 0 && <small>（{total}）</small>}
+          </span>
+          <span className="post-likes" aria-label={`いいね ${row.like_count}`}>
+            ♥ {row.like_count}
+          </span>
+        </span>
       </span>
       {row.formations.length > 0 && (
         <span className="post-forms">
