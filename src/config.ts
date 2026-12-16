@@ -1,0 +1,6 @@
+// 「みんなのパーティ」の保存先（Supabase）。
+// ここの鍵は Publishable key：サイトに埋め込んで公開する前提の鍵で、できるのは
+// 「投稿を読む」「create_post / delete_post を呼ぶ」だけ（supabase/schema.sql で決めている）。
+// Secret key（sb_secret_…）や service_role の鍵は、ここにもどこにも書かないこと。
+export const SUPABASE_URL = "https://jswdztgzkmgzrisfmxln.supabase.co";
+export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Wttn4gvW1jLvp8QJHjGydQ_Ax3hhV7q";
