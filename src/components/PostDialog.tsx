@@ -13,15 +13,15 @@ interface Props {
 }
 
 export function PostDialog({ party, onChange, onClose, onPosted }: Props) {
-  const [key, setKey] = useState(randomKey);
+  // 編集・削除用の鍵。サイトが自動で作り、このブラウザだけが覚える（画面には出さない）
+  const [key] = useState(() => randomKey(16));
   const [agree, setAgree] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
   const count = party.members.filter((m) => m.yokaiId != null).length;
   const forms = activeFormations(party.members);
-  const keyOk = key.length >= 6 && key.length <= 64;
-  const canSend = agree && keyOk && count > 0 && party.name.trim().length > 0 && !sending;
+  const canSend = agree && count > 0 && party.name.trim().length > 0 && !sending;
 
   const send = async () => {
     setSending(true);
@@ -64,17 +64,8 @@ export function PostDialog({ party, onChange, onClose, onPosted }: Props) {
         <input value={party.author} maxLength={30} placeholder="ニックネーム" onChange={(e) => onChange({ author: e.target.value })} />
       </label>
 
-      <label className="field">
-        <span>削除用の合言葉（6文字以上）</span>
-        <div className="row">
-          <input value={key} maxLength={64} onChange={(e) => setKey(e.target.value)} aria-invalid={!keyOk} />
-          <button type="button" className="btn small" onClick={() => setKey(randomKey())}>
-            作り直す
-          </button>
-        </div>
-      </label>
       <p className="hint">
-        あとで投稿を消すときに使います。このブラウザにも覚えておくので、同じブラウザならそのまま消せます。ほかの端末から消すときのために、メモしておいてください。
+        投稿したあとは、このブラウザから投稿を開くと「投稿を更新」（編集）と「投稿を削除」ができます。ブラウザのデータを消すとできなくなるので、ほかの端末で編集したいときや、バックアップには「ファイルに書き出す」を使ってください（編集用の鍵も一緒に書き出されます）。
       </p>
 
       <div className="post-rules">

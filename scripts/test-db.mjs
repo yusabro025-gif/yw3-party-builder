@@ -189,6 +189,48 @@ check("投稿を消すとコメントも消える", (await db.query("select coun
 await db.exec(`update public.posts set comment_count = 100 where id = '${other}'`);
 check("1つの投稿に100件まで", /100件まで/.test((await comment("101件目", "100.64.6.1", "", "cmtkey01", other)).error ?? ""));
 
+// ---- 投稿の編集（合言葉＝投稿したブラウザが覚えている鍵）
+const ep = (await post(party("編集前", [1, 2, 3, null, null, null], { g: "耐久", a: "前の名前" }), ["イサマシの陣"], "editkey123", "192.0.2.210")).rows[0].id;
+await asAnon("select public.like_post($1::uuid)", [ep], "198.51.100.31");
+await asAnon("select public.rate_post($1::uuid, 4)", [ep], "198.51.100.31");
+await comment("編集前のコメント", "100.64.7.1", "", "cmtkey77", ep);
+const upd = (p, key = "editkey123", forms = [], id = ep, ip = "203.0.113.99") =>
+  asAnon("select public.update_post($1::uuid, $2, $3::jsonb, $4::text[]) as at", [id, key, JSON.stringify(p), forms], ip);
+const row = async () => (await db.query("select name, genre, author, yokai_ids, formations, party, created_at, updated_at, like_count, rating_counts, comment_count from public.posts where id = $1", [ep])).rows[0];
+const r0 = await row();
+check("編集していない投稿は updated_at が空", r0.updated_at === null);
+const u1 = await upd(party("編集後", [7, 8, 9, 10, 11, 12], { g: "たこうらみ", a: "新しい名前" }), "editkey123", ["真・ゴーケツの陣"]);
+const r1e = await row();
+check("合言葉が合えば編集できる", !!u1.rows?.[0]?.at, u1.error);
+check("名前・ジャンル・作者・中身が変わる", r1e.name === "編集後" && r1e.genre === "たこうらみ" && r1e.author === "新しい名前" && r1e.party.n === "編集後");
+check("絞り込み用の妖怪と陣も変わる", JSON.stringify(r1e.yokai_ids) === "[7,8,9,10,11,12]" && JSON.stringify(r1e.formations) === '["真・ゴーケツの陣"]');
+check("編集した時刻が入る", r1e.updated_at !== null);
+check("投稿した日時は変わらない", +r1e.created_at === +r0.created_at);
+check("いいね・評価・コメントは残る", r1e.like_count === 1 && r1e.rating_counts.join() === "0,0,0,1,0" && r1e.comment_count === 1);
+check("updated_at を一覧で読める", (await asAnon("select updated_at from public.posts where id = $1", [ep])).rows?.[0]?.updated_at != null);
+check("合言葉がちがうと編集できない", /投稿したブラウザ/.test((await upd(party("乗っ取り", [1, null, null, null, null, null]), "wrongkey9")).error ?? "") && (await row()).name === "編集後");
+check("合言葉なしでは編集できない", !!(await upd(party("乗っ取り", [1, null, null, null, null, null]), null)).error && (await row()).name === "編集後");
+check("ない投稿は編集できない", /見つかりません/.test((await upd(party("x", [1, null, null, null, null, null]), "editkey123", [], "00000000-0000-4000-8000-000000000000")).error ?? ""));
+check("編集でも名前が空なら断る", /パーティ名/.test((await upd(party("  ", [1, null, null, null, null, null]))).error ?? ""));
+check("編集でも妖怪0体は断る", /1体以上/.test((await upd(party("空", [null, null, null, null, null, null]))).error ?? ""));
+check("編集でもおかしな陣は断る", /陣/.test((await upd(party("陣", [1, null, null, null, null, null]), "editkey123", ["最強の陣"])).error ?? ""));
+check("編集でも大きすぎるデータは断る", /大きすぎ/.test((await upd(party("大", [1, null, null, null, null, null], { o: "あ".repeat(6000) }))).error ?? ""));
+check("断られた編集では中身が変わらない", (await row()).name === "編集後");
+check("表を直接は書き換えられない", !!(await asAnon("update public.posts set name = 'x' where id = $1", [ep])).error);
+check("編集の記録は読めない", !!(await asAnon("select * from private.post_edits")).error);
+check("形を確かめる関数は直接呼べない", !!(await asAnon("select * from private.parse_party('{}'::jsonb, '{}')")).error);
+await db.exec(`update public.posts set hidden = true where id = '${ep}'`);
+check("非表示の投稿は編集できない", /非表示/.test((await upd(party("隠れたあと", [1, null, null, null, null, null]))).error ?? ""));
+check("非表示のまま（編集で戻らない）", (await row()).name === "編集後" && (await db.query("select hidden from public.posts where id = $1", [ep])).rows[0].hidden === true);
+await db.exec(`update public.posts set hidden = false where id = '${ep}'`);
+for (let i = 2; i <= 20; i++) await upd(party(`編集${i}`, [1, null, null, null, null, null]));
+check("1日20回まで編集できる", (await row()).name === "編集20");
+check("21回目は断る", /明日/.test((await upd(party("21回目", [1, null, null, null, null, null]))).error ?? "") && (await row()).name === "編集20");
+await db.exec(`update private.post_edits set at = at - interval '25 hours' where post_id = '${ep}'`);
+check("1日たてばまた編集できる", !!(await upd(party("次の日", [1, null, null, null, null, null]))).rows?.[0]?.at && (await row()).name === "次の日");
+check("編集のあとも合言葉で消せる", (await asAnon("select public.delete_post($1::uuid, 'editkey123') as ok", [ep])).rows?.[0]?.ok === true);
+check("消すと編集の記録も消える", (await db.query("select count(*)::int n from private.post_edits where post_id = $1", [ep])).rows[0].n === 0);
+
 // ---- 接続元の確かめ
 const dbg = (await asAnon("select public.debug_ip_source() as s")).rows?.[0]?.s ?? "";
 check("確認用の関数はIPを返さない", /x-forwarded-for:2件/.test(dbg) && !/203\.0\.113|10\.0\.0/.test(dbg), dbg);

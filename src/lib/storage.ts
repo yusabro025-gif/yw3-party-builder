@@ -1,6 +1,7 @@
 // パーティの保存先：このブラウザの localStorage（見た人ごとに別々に残る）
 import type { Party } from "../types";
 import { sanitizeParty } from "./party";
+import { exportMyKeys, importMyKeys } from "./posts";
 
 export const STORAGE_KEY = "yw3-party-builder.parties.v1";
 const KEY = STORAGE_KEY;
@@ -29,9 +30,9 @@ export function saveParties(parties: Party[]): boolean {
 export const loadCurrentId = () => localStorage.getItem(CURRENT_KEY);
 export const saveCurrentId = (id: string) => localStorage.setItem(CURRENT_KEY, id);
 
-/** バックアップ用のファイルに書き出す */
+/** バックアップ用のファイルに書き出す。自分の投稿・コメントを編集・削除するための鍵も入れる（別のブラウザへの引き継ぎ用） */
 export function exportFile(parties: Party[]) {
-  const data = { app: "yw3-party-builder", version: 1, exportedAt: new Date().toISOString(), parties };
+  const data = { app: "yw3-party-builder", version: 1, exportedAt: new Date().toISOString(), parties, keys: exportMyKeys() };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -42,11 +43,12 @@ export function exportFile(parties: Party[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** 書き出したファイルを読み込む。IDは新しく振り直して、今のリストに足す */
-export async function importFile(file: File): Promise<Party[]> {
+/** 書き出したファイルを読み込む。パーティはIDを新しく振り直して今のリストに足し、投稿の鍵はこのブラウザに足す */
+export async function importFile(file: File): Promise<{ parties: Party[]; posts: number }> {
   if (file.size > 5_000_000) throw new Error("ファイルが大きすぎます");
   const data = JSON.parse(await file.text());
   const list = Array.isArray(data) ? data : Array.isArray(data?.parties) ? data.parties : null;
   if (!list) throw new Error("このツールで書き出したファイルではないようです");
-  return list.slice(0, 500).map((p: unknown) => sanitizeParty(p, false));
+  const posts = Array.isArray(data) ? 0 : importMyKeys(data?.keys);
+  return { parties: list.slice(0, 500).map((p: unknown) => sanitizeParty(p, false)), posts };
 }

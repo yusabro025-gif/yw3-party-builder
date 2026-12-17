@@ -939,6 +939,26 @@ textarea {
   background: #e9f0ff;
   border-color: #b9c9f2;
 }
+.banner .edited {
+  flex: none;
+  font-weight: 400;
+}
+/* 自分の投稿：直して「投稿を更新」 */
+.own-post {
+  margin-top: 8px;
+  background: #eaf7ee;
+  border-color: #a8d8b5;
+}
+.own-post span {
+  font-weight: 400;
+}
+.own-post.dirty {
+  background: #fff1e4;
+  border-color: #f2bb8c;
+}
+.own-post.dirty span {
+  font-weight: 700;
+}
 
 /* ---- 投稿のダイアログ */
 .post-summary {

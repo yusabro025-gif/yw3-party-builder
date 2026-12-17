@@ -5,7 +5,9 @@
 --
 -- しくみ
 --   ・投稿は public.posts に入る。誰でも読める（hidden = true の行は見えない）
---   ・書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post の関数を通すだけ。表へ直接は書けない
+--   ・書き込みは create_post / update_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post の関数を通すだけ。表へ直接は書けない
+--   ・編集：投稿したときの合言葉（サイトが自動で作り、投稿したブラウザだけが覚えている）が合えば、update_post で中身を置きかえられる
+--     いいね・評価・コメントは残し、posts.updated_at に編集した時刻を入れる。非表示（hidden）の投稿は編集できない
 --   ・削除用の合言葉・連投の記録・いいね／評価／通報の記録は private スキーマに置く（サイトからは見えない）
 --   ・IPアドレスはそのまま残さない。秘密の値と混ぜたハッシュにする（連投の記録は1日で消す）
 --   ・いいね：同じ接続元は1つの投稿に1回まで。posts.like_count に数を持つ（人気順に使う）
@@ -40,6 +42,7 @@ create index if not exists posts_formations_idx on public.posts using gin (forma
 alter table public.posts add column if not exists like_count int not null default 0;  -- いいねの数
 create index if not exists posts_like_count_idx on public.posts (like_count desc, created_at desc);
 alter table public.posts add column if not exists rating_counts int[] not null default '{0,0,0,0,0}';  -- 星1〜5それぞれの数
+alter table public.posts add column if not exists updated_at timestamptz;  -- 投稿した人が最後に編集した時刻（編集していなければ空）
 
 alter table public.posts enable row level security;
 drop policy if exists "posts_read" on public.posts;
@@ -95,6 +98,12 @@ create table if not exists private.post_reports (
   primary key (post_id, who)
 );
 create index if not exists post_reports_who_idx on private.post_reports (who, at);
+create table if not exists private.post_edits (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  at timestamptz not null default now()        -- 編集した時刻（回数の制限に使う。1日で消す）
+);
+create index if not exists post_edits_post_idx on private.post_edits (post_id, at);
+create index if not exists post_edits_at_idx on private.post_edits (at);
 
 alter table private.post_keys enable row level security;
 alter table private.post_log enable row level security;
@@ -102,6 +111,7 @@ alter table private.config enable row level security;
 alter table private.post_likes enable row level security;
 alter table private.post_ratings enable row level security;
 alter table private.post_reports enable row level security;
+alter table private.post_edits enable row level security;
 revoke all on all tables in schema private from public, anon, authenticated;
 
 -- 接続元のハッシュ（IPアドレスそのものは残さない）。Cloudflare が付ける cf-connecting-ip を優先する
@@ -122,6 +132,63 @@ $$;
 revoke all on function private.client_who() from public, anon, authenticated;
 
 -- ============================================================
+-- パーティのデータを確かめて、絞り込み用の値を取り出す（create_post と update_post で同じ決まりを使う）
+-- ============================================================
+create or replace function private.parse_party(
+  p_party jsonb,
+  p_formations text[],
+  out o_name text,
+  out o_genre text,
+  out o_author text,
+  out o_ids int[],
+  out o_forms text[]
+)
+language plpgsql
+set search_path = ''
+as $$
+begin
+  o_forms := coalesce(p_formations, '{}');
+  if p_party is null or jsonb_typeof(p_party) <> 'object' then
+    raise exception 'パーティのデータの形が正しくありません' using errcode = '22023';
+  end if;
+  if octet_length(p_party::text) > 16000 then
+    raise exception 'パーティのデータが大きすぎます（メモを短くしてください）' using errcode = '22023';
+  end if;
+
+  o_name := btrim(coalesce(p_party ->> 'n', ''));
+  o_genre := btrim(coalesce(p_party ->> 'g', ''));
+  o_author := btrim(coalesce(p_party ->> 'a', ''));
+  if char_length(o_name) < 1 or char_length(o_name) > 60 then
+    raise exception 'パーティ名は1〜60文字にしてください' using errcode = '22023';
+  end if;
+  if char_length(o_genre) > 30 or char_length(o_author) > 30 then
+    raise exception 'ジャンルと作った人は30文字までにしてください' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(p_party -> 'm') is distinct from 'array' or jsonb_array_length(p_party -> 'm') <> 6 then
+    raise exception 'パーティは6枠で送ってください' using errcode = '22023';
+  end if;
+  select coalesce(array_agg((e ->> 0)::int order by o), '{}')
+    into o_ids
+    from jsonb_array_elements(p_party -> 'm') with ordinality as t (e, o)
+   where jsonb_typeof(e) = 'array'
+     and jsonb_typeof(e -> 0) = 'number';
+  if cardinality(o_ids) < 1 then
+    raise exception '妖怪を1体以上入れてください' using errcode = '22023';
+  end if;
+
+  if cardinality(o_forms) > 2 or exists (
+    select 1 from unnest(o_forms) as f
+     where f is null
+        or f !~ '^(真・)?(イサマシ|フシギ|ゴーケツ|プリチー|ポカポカ|ウスラカゲ|ブキミー|ニョロロン)の陣$'
+  ) then
+    raise exception '陣のデータが正しくありません' using errcode = '22023';
+  end if;
+end;
+$$;
+revoke all on function private.parse_party(jsonb, text[]) from public, anon, authenticated;
+
+-- ============================================================
 -- 投稿する
 --   p_party       … 共有URLと同じ形のパーティ（n=名前, g=ジャンル, a=作者, m=6体 …）
 --   p_formations  … 発動している陣（例：{"イサマシの陣"}）
@@ -139,46 +206,13 @@ declare
   v_genre text;
   v_author text;
   v_ids int[];
-  v_forms text[] := coalesce(p_formations, '{}');
+  v_forms text[];
   v_who text := private.client_who();
   v_id uuid;
 begin
-  if p_party is null or jsonb_typeof(p_party) <> 'object' then
-    raise exception 'パーティのデータの形が正しくありません' using errcode = '22023';
-  end if;
-  if octet_length(p_party::text) > 16000 then
-    raise exception 'パーティのデータが大きすぎます（メモを短くしてください）' using errcode = '22023';
-  end if;
-
-  v_name := btrim(coalesce(p_party ->> 'n', ''));
-  v_genre := btrim(coalesce(p_party ->> 'g', ''));
-  v_author := btrim(coalesce(p_party ->> 'a', ''));
-  if char_length(v_name) < 1 or char_length(v_name) > 60 then
-    raise exception 'パーティ名は1〜60文字にしてください' using errcode = '22023';
-  end if;
-  if char_length(v_genre) > 30 or char_length(v_author) > 30 then
-    raise exception 'ジャンルと作った人は30文字までにしてください' using errcode = '22023';
-  end if;
-
-  if jsonb_typeof(p_party -> 'm') is distinct from 'array' or jsonb_array_length(p_party -> 'm') <> 6 then
-    raise exception 'パーティは6枠で送ってください' using errcode = '22023';
-  end if;
-  select coalesce(array_agg((e ->> 0)::int order by o), '{}')
-    into v_ids
-    from jsonb_array_elements(p_party -> 'm') with ordinality as t (e, o)
-   where jsonb_typeof(e) = 'array'
-     and jsonb_typeof(e -> 0) = 'number';
-  if cardinality(v_ids) < 1 then
-    raise exception '妖怪を1体以上入れてください' using errcode = '22023';
-  end if;
-
-  if cardinality(v_forms) > 2 or exists (
-    select 1 from unnest(v_forms) as f
-     where f is null
-        or f !~ '^(真・)?(イサマシ|フシギ|ゴーケツ|プリチー|ポカポカ|ウスラカゲ|ブキミー|ニョロロン)の陣$'
-  ) then
-    raise exception '陣のデータが正しくありません' using errcode = '22023';
-  end if;
+  select q.o_name, q.o_genre, q.o_author, q.o_ids, q.o_forms
+    into v_name, v_genre, v_author, v_ids, v_forms
+    from private.parse_party(p_party, p_formations) as q;
 
   if p_delete_key is null or char_length(p_delete_key) < 6 or char_length(p_delete_key) > 64 then
     raise exception '削除用の合言葉は6〜64文字にしてください' using errcode = '22023';
@@ -227,6 +261,61 @@ begin
   end if;
   delete from public.posts p where p.id = p_id;
   return true;
+end;
+$$;
+
+-- ============================================================
+-- 自分の投稿を編集する（合言葉＝投稿したブラウザが覚えている鍵が合えば、中身を置きかえる）
+--   いいね・星の評価・コメント・投稿した日時はそのまま。updated_at に編集した時刻を入れる
+--   通報で非表示（hidden）になった投稿は編集できない。1つの投稿につき1日20回まで、全体で1時間600回まで
+-- 返り値：編集した時刻
+-- ============================================================
+create or replace function public.update_post(p_id uuid, p_delete_key text, p_party jsonb, p_formations text[])
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_hidden boolean;
+  v_hash text;
+  v_name text;
+  v_genre text;
+  v_author text;
+  v_ids int[];
+  v_forms text[];
+  v_at timestamptz := now();
+begin
+  select p.hidden into v_hidden from public.posts p where p.id = p_id for update;
+  if not found then
+    raise exception 'この投稿は見つかりませんでした（削除されたのかもしれません）' using errcode = 'P0001';
+  end if;
+  select k.key_hash into v_hash from private.post_keys k where k.post_id = p_id;
+  if p_delete_key is null or v_hash is null or extensions.crypt(p_delete_key, v_hash) <> v_hash then
+    raise exception 'この投稿を編集できるのは、投稿したブラウザだけです' using errcode = 'P0001';
+  end if;
+  if v_hidden then
+    raise exception 'この投稿は非表示になっているため、編集できません' using errcode = 'P0001';
+  end if;
+
+  select q.o_name, q.o_genre, q.o_author, q.o_ids, q.o_forms
+    into v_name, v_genre, v_author, v_ids, v_forms
+    from private.parse_party(p_party, p_formations) as q;
+
+  delete from private.post_edits where at < now() - interval '1 day';
+  if (select count(*) from private.post_edits e where e.post_id = p_id) >= 20 then
+    raise exception 'この投稿は今日たくさん編集されました。明日また編集してください' using errcode = 'P0001';
+  end if;
+  if (select count(*) from private.post_edits e where e.at > now() - interval '1 hour') >= 600 then
+    raise exception 'いま編集が混み合っています。しばらく待ってから試してください' using errcode = 'P0001';
+  end if;
+
+  update public.posts p
+     set name = v_name, genre = v_genre, author = v_author, yokai_ids = v_ids, formations = v_forms,
+         party = p_party, updated_at = v_at
+   where p.id = p_id;
+  insert into private.post_edits (post_id, at) values (p_id, v_at);
+  return v_at;
 end;
 $$;
 
@@ -612,6 +701,8 @@ revoke all on function public.create_post(jsonb, text[], text) from public, anon
 revoke all on function public.delete_post(uuid, text) from public, anon, authenticated;
 grant execute on function public.create_post(jsonb, text[], text) to anon, authenticated;
 grant execute on function public.delete_post(uuid, text) to anon, authenticated;
+revoke all on function public.update_post(uuid, text, jsonb, text[]) from public, anon, authenticated;
+grant execute on function public.update_post(uuid, text, jsonb, text[]) to anon, authenticated;
 revoke all on function public.like_post(uuid) from public, anon, authenticated;
 revoke all on function public.unlike_post(uuid) from public, anon, authenticated;
 revoke all on function public.rate_post(uuid, int) from public, anon, authenticated;

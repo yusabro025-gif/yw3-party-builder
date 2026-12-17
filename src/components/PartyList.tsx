@@ -52,7 +52,9 @@ export function PartyList({ parties, currentId, onSelect, onNew, onDuplicate, on
         ))}
       </ul>
       <div className="sidebar-foot">
-        <p className="hint">パーティは、このブラウザの中に自動で保存されます。ほかのパソコンに移すときや、バックアップには、ファイルに書き出してください。</p>
+        <p className="hint">
+          パーティは、このブラウザの中に自動で保存されます。ほかのパソコンに移すときや、バックアップには、ファイルに書き出してください。自分の投稿を編集・削除するための鍵も一緒に入るので、書き出したファイルは人に渡さないでください。
+        </p>
         <div className="row wrap">
           <button type="button" className="btn small" onClick={onExport} disabled={!parties.length}>
             ファイルに書き出す

@@ -163,6 +163,7 @@ function PostCard({ row, onOpen }: { row: PostRow; onOpen: () => void }) {
       <span className="post-by">
         <span>
           {row.author || "名無し"}・{postDate(row.created_at)}
+          {row.updated_at && "（編集済み）"}
         </span>
         <span className="post-scores">
           <span className="post-stars" aria-label={total ? `評価 ${formatAvg(avg)}（${total}件）` : "評価なし"}>

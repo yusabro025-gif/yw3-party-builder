@@ -1,5 +1,5 @@
 // 「みんなのパーティ」：Supabase の Data API（PostgREST）を直接呼ぶ。
-// 書き込みは create_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post
+// 書き込みは create_post / update_post / delete_post / like_post / unlike_post / rate_post / unrate_post / report_post
 // / create_comment / delete_comment / report_comment の関数だけ（supabase/schema.sql）。
 import type { Party } from "../types";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "../config";
@@ -20,13 +20,15 @@ export interface PostRow {
   rating_counts: number[];
   /** 見えているコメントの数 */
   comment_count: number;
+  /** 投稿した人が最後に編集した時刻（編集していなければ null） */
+  updated_at: string | null;
   /** 共有URLと同じ形（fromCompact で読む） */
   party: unknown;
 }
 
 export class PostError extends Error {}
 
-const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,like_count,rating_counts,comment_count,party";
+const COLUMNS = "id,created_at,name,genre,author,yokai_ids,formations,like_count,rating_counts,comment_count,updated_at,party";
 export const PAGE_SIZE = 24;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPostId = (s: string) => UUID.test(s);
@@ -75,6 +77,7 @@ function toRow(v: unknown): PostRow | null {
     like_count: typeof r.like_count === "number" ? r.like_count : 0,
     rating_counts: toCounts(r.rating_counts),
     comment_count: typeof r.comment_count === "number" ? r.comment_count : 0,
+    updated_at: typeof r.updated_at === "string" && r.updated_at ? r.updated_at : null,
     party: r.party,
   };
 }
@@ -123,6 +126,19 @@ export async function createPost(p: Party, deleteKey: string): Promise<string> {
   const id = await call("rpc/create_post", { method: "POST", body: JSON.stringify(body) });
   if (typeof id !== "string" || !isPostId(id)) throw new PostError("投稿できたか確かめられませんでした。一覧を見直してください");
   return id;
+}
+
+/** 自分の投稿を編集する（鍵が合えば中身を置きかえる）。返り値：編集した時刻 */
+export async function updatePost(id: string, deleteKey: string, p: Party): Promise<string> {
+  const body = {
+    p_id: id,
+    p_delete_key: deleteKey,
+    p_party: toCompact(p),
+    p_formations: activeFormations(p.members).map((f) => f.name),
+  };
+  const at = await call("rpc/update_post", { method: "POST", body: JSON.stringify(body) });
+  if (typeof at !== "string") throw new PostError("更新できたか確かめられませんでした。投稿を開き直してください");
+  return at;
 }
 
 export async function deletePost(id: string, deleteKey: string): Promise<boolean> {
@@ -188,7 +204,7 @@ export function randomKey(len = 8): string {
   return Array.from(buf, (n) => chars[n % chars.length]).join("");
 }
 
-// ---- このブラウザで投稿したもの（削除用の合言葉を覚えておく）
+// ---- このブラウザで投稿したもの（編集・削除用の鍵を覚えておく。鍵はサイトが自動で作り、画面には出さない）
 const MINE_KEY = "yw3-party-builder.myposts.v1";
 export interface MyPost {
   id: string;
@@ -217,6 +233,33 @@ function saveMyPosts(list: MyPost[]) {
 export const rememberMyPost = (p: MyPost) => saveMyPosts([p, ...loadMyPosts().filter((x) => x.id !== p.id)]);
 export const forgetMyPost = (id: string) => saveMyPosts(loadMyPosts().filter((x) => x.id !== id));
 export const myPostKey = (id: string) => loadMyPosts().find((x) => x.id === id)?.key;
+
+/** 別のブラウザへ引き継ぐための鍵（投稿とコメント）。バックアップのファイルに入れる */
+export interface MyKeys {
+  posts: MyPost[];
+  comments: Record<string, string>;
+}
+export const exportMyKeys = (): MyKeys => ({ posts: loadMyPosts(), comments: loadCommentKeys() });
+
+/** ファイルの鍵を、このブラウザの鍵に足す（すでにあるものはそのまま）。返り値：新しく足した投稿の数 */
+export function importMyKeys(v: unknown): number {
+  if (!v || typeof v !== "object") return 0;
+  const o = v as { posts?: unknown; comments?: unknown };
+  const mine = loadMyPosts();
+  const have = new Set(mine.map((x) => x.id));
+  const add = (Array.isArray(o.posts) ? o.posts : [])
+    .filter((x): x is MyPost => !!x && typeof x === "object" && typeof x.id === "string" && isPostId(x.id) && typeof x.key === "string" && x.key.length >= 6 && x.key.length <= 64)
+    .filter((x) => !have.has(x.id) && (have.add(x.id), true))
+    .map((x) => ({ id: x.id, key: x.key, name: typeof x.name === "string" ? x.name.slice(0, 60) : "", at: typeof x.at === "number" ? x.at : 0 }));
+  if (add.length) saveMyPosts([...mine, ...add].sort((a, b) => b.at - a.at));
+  if (o.comments && typeof o.comments === "object" && !Array.isArray(o.comments)) {
+    const cur = loadCommentKeys();
+    for (const [id, key] of Object.entries(o.comments as Record<string, unknown>)) {
+      if (isPostId(id) && typeof key === "string" && key.length >= 6 && key.length <= 64 && !(id in cur)) setCommentKey(id, key);
+    }
+  }
+  return add.length;
+}
 
 // ---- このブラウザで、いいね・通報したもの（ボタンの表示に使う）
 const LIKED_KEY = "yw3-party-builder.liked.v1";

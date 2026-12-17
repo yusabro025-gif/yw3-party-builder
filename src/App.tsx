@@ -3,9 +3,10 @@ import type { Member, Party } from "./types";
 import { GENRE_SUGGESTIONS } from "./lib/data";
 import { duplicateParty, newParty, sanitizeParty } from "./lib/party";
 import { STORAGE_KEY, exportFile, importFile, loadCurrentId, loadParties, saveCurrentId, saveParties } from "./lib/storage";
-import { codeFromHash, decodeParty, fromCompact, shareUrl } from "./lib/share";
+import { codeFromHash, decodeParty, fromCompact, shareUrl, toCompact } from "./lib/share";
 import {
   type PostRow,
+  commentDate,
   deletePost,
   forgetMyPost,
   getPost,
@@ -18,6 +19,7 @@ import {
   setLiked,
   setReported,
   unlikePost,
+  updatePost,
 } from "./lib/posts";
 import { PartyList } from "./components/PartyList";
 import { SlotGrid, slotLabel } from "./components/SlotGrid";
@@ -50,6 +52,9 @@ export function App() {
   const [shared, setShared] = useState<Party | null>(null);
   /** 「みんなのパーティ」から開いた投稿（shared にその中身が入る） */
   const [post, setPost] = useState<PostRow | null>(null);
+  /** 開いた投稿の、サーバーにある中身（JSON）。自分の投稿で、これと shared がちがえば「変更あり」 */
+  const [postBase, setPostBase] = useState("");
+  const [savingPost, setSavingPost] = useState(false);
   const [view, setView] = useState<"mine" | "board">(() => (location.hash === "#posts" ? "board" : "mine"));
   const [slot, setSlot] = useState(0);
   const [dialog, setDialog] = useState<"image" | "credits" | "post" | "report" | null>(null);
@@ -108,7 +113,9 @@ export function App() {
         getPost(pm[1])
           .then((row) => {
             if (my !== seq) return;
-            setShared(fromCompact(row.party));
+            const p = fromCompact(row.party);
+            setShared(p);
+            setPostBase(JSON.stringify(p));
             setPost(row);
             setLikedState(isLiked(row.id));
             setSlot(0);
@@ -135,6 +142,18 @@ export function App() {
 
   const current = parties.find((p) => p.id === currentId) ?? null;
   const viewing = shared ?? current;
+  /** 表示中の投稿を、このブラウザから投稿したか（編集・削除用の鍵） */
+  const myKey = post ? myPostKey(post.id) : undefined;
+  /** 自分の投稿を、まだ「投稿を更新」していない変更がある */
+  const postDirty = !!(post && shared && myKey && JSON.stringify(shared) !== postBase);
+  const leaveOk = () => !postDirty || window.confirm("投稿に反映していない変更があります。変更を捨てて移動しますか？");
+
+  useEffect(() => {
+    if (!postDirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [postDirty]);
 
   const update = (patch: Partial<Party>) => {
     if (shared) {
@@ -154,19 +173,23 @@ export function App() {
   };
 
   const goBoard = () => {
+    if (!leaveOk()) return;
     location.hash = "posts";
   };
   const openPost = (id: string) => {
     location.hash = `post=${id}`;
   };
   const goMine = () => {
+    if (!leaveOk()) return;
     if (location.hash) history.pushState(null, "", location.pathname + location.search);
     setView("mine");
     setShared(null);
     setPost(null);
   };
 
-  const select = (id: string) => {
+  /** ask：投稿の変更が残っていたら、捨ててよいか聞く */
+  const select = (id: string, ask = true) => {
+    if (ask && !leaveOk()) return;
     setShared(null);
     setPost(null);
     setView("mine");
@@ -174,14 +197,16 @@ export function App() {
     setCurrentId(id);
     setSlot(0);
   };
-  const addParty = (p: Party) => {
+  const addParty = (p: Party, ask = true) => {
+    if (ask && !leaveOk()) return;
     setParties((ps) => [...ps, p]);
-    select(p.id);
+    select(p.id, false);
   };
 
   const saveShared = () => {
     if (!shared) return;
-    addParty(sanitizeParty({ ...shared, createdAt: Date.now(), updatedAt: Date.now() }));
+    // 直した中身ごと自分のリストに入るので、変更を捨てるかは聞かない
+    addParty(sanitizeParty({ ...shared, createdAt: Date.now(), updatedAt: Date.now() }), false);
     flash("自分のリストに保存しました");
   };
 
@@ -196,22 +221,44 @@ export function App() {
   };
 
   const removePost = async () => {
-    if (!post) return;
-    let key = myPostKey(post.id);
-    if (key) {
-      if (!window.confirm(`投稿「${post.name}」を、みんなのパーティから消しますか？\n元に戻せません。`)) return;
-    } else {
-      key = window.prompt("投稿したときの「削除用の合言葉」を入れてください")?.trim() ?? "";
-      if (!key) return;
-    }
+    if (!post || !myKey) return;
+    if (!window.confirm(`投稿「${post.name}」を、みんなのパーティから消しますか？\n元に戻せません。`)) return;
     try {
-      if (!(await deletePost(post.id, key))) return flash("合言葉がちがうため、消せませんでした");
+      if (!(await deletePost(post.id, myKey))) return flash("このブラウザの鍵が合わないため、消せませんでした");
       forgetMyPost(post.id);
       flash("投稿を消しました");
-      goBoard();
+      location.hash = "posts";
     } catch (e) {
       flash(e instanceof Error ? e.message : "消せませんでした");
     }
+  };
+
+  /** 自分の投稿に、画面で直した中身を反映する */
+  const savePostEdit = async () => {
+    if (!post || !shared || !myKey || savingPost) return;
+    if (!shared.name.trim()) return flash("パーティ名を入れてください");
+    if (!shared.members.some((m) => m.yokaiId != null)) return flash("妖怪を1体以上入れてください");
+    const id = post.id;
+    const sent = shared;
+    setSavingPost(true);
+    try {
+      const at = await updatePost(id, myKey, sent);
+      setPost((p) =>
+        p && p.id === id
+          ? { ...p, name: sent.name.trim(), genre: sent.genre.trim(), author: sent.author.trim(), party: toCompact(sent), updated_at: at }
+          : p,
+      );
+      setPostBase(JSON.stringify(sent));
+      flash("投稿を更新しました");
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "更新できませんでした");
+    } finally {
+      setSavingPost(false);
+    }
+  };
+  const discardPostEdit = () => {
+    if (!postBase || !window.confirm("投稿に反映していない変更を捨てて、投稿の中身に戻しますか？")) return;
+    setShared(JSON.parse(postBase) as Party);
   };
 
   const toggleLike = async () => {
@@ -253,11 +300,14 @@ export function App() {
 
   const doImport = async (f: File) => {
     try {
-      const list = await importFile(f);
-      if (!list.length) return flash("読み込めるパーティがありませんでした");
-      setParties((ps) => [...ps, ...list]);
-      select(list[0].id);
-      flash(`${list.length}件のパーティを読み込みました`);
+      const { parties: list, posts } = await importFile(f);
+      if (!list.length && !posts) return flash("読み込めるパーティがありませんでした");
+      if (list.length) {
+        if (!leaveOk()) return;
+        setParties((ps) => [...ps, ...list]);
+        select(list[0].id, false);
+      }
+      flash([list.length ? `${list.length}件のパーティ` : "", posts ? `自分の投稿${posts}件の編集用の鍵` : ""].filter(Boolean).join("と") + "を読み込みました");
     } catch (e) {
       flash(e instanceof Error ? e.message : "読み込めませんでした");
     }
@@ -302,7 +352,8 @@ export function App() {
             {shared && post && (
               <div className="banner post-banner">
                 <span>
-                  みんなのパーティ：「{post.name}」（{post.author || "名無し"}・{postDate(post.created_at)}）を表示しています。
+                  みんなのパーティ：「{post.name}」（{post.author || "名無し"}・{postDate(post.created_at)}
+                  {post.updated_at && <span className="edited">・{commentDate(post.updated_at)} に編集</span>}）を表示しています。
                 </span>
                 <button
                   type="button"
@@ -330,9 +381,28 @@ export function App() {
                 <button type="button" className="btn ghost small" onClick={() => setDialog("report")} disabled={isReported(post.id)}>
                   {isReported(post.id) ? "通報済み" : "通報"}
                 </button>
-                <button type="button" className="btn ghost small danger" onClick={removePost}>
-                  投稿を削除
+                {myKey && (
+                  <button type="button" className="btn ghost small danger" onClick={removePost}>
+                    投稿を削除
+                  </button>
+                )}
+              </div>
+            )}
+            {shared && post && myKey && (
+              <div className={`banner own-post${postDirty ? " dirty" : ""}`}>
+                <span>
+                  {postDirty
+                    ? "変更があります。「投稿を更新」を押すと、みんなのパーティにも反映されます。"
+                    : "あなたの投稿です。この画面で直して「投稿を更新」を押すと、みんなのパーティにも反映されます（いいね・評価・コメントは残ります）。"}
+                </span>
+                <button type="button" className="btn primary small" onClick={savePostEdit} disabled={!postDirty || savingPost}>
+                  {savingPost ? "更新しています…" : "投稿を更新"}
                 </button>
+                {postDirty && (
+                  <button type="button" className="btn ghost small" onClick={discardPostEdit} disabled={savingPost}>
+                    変更を取り消す
+                  </button>
+                )}
               </div>
             )}
             {shared && post && (
