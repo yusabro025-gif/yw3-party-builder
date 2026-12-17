@@ -368,7 +368,7 @@ export function drawPartyImage(canvas: HTMLCanvasElement, p: Party) {
   ctx.fillStyle = C.faint;
   ctx.font = font(16);
   ctx.textAlign = "right";
-  ctx.fillText("妖怪ウォッチ3 パーティ編成ツール（非公式）　データ：togenyan「妖怪関係」・攻略大百科", R, IMAGE_H - 20);
+  ctx.fillText("妖怪ウォッチ3 パーティ編成・データベース（非公式）　データ：togenyan「妖怪関係」・攻略大百科", R, IMAGE_H - 20);
   ctx.textAlign = "left";
 }
 

@@ -11,9 +11,11 @@ import {
   TRIBES,
   currentRank,
   displayName,
+  equipBonus,
   fitEquips,
   isMyNyan,
   itemDesc,
+  memberStatInput,
   powerText,
   profileText,
   tribeOf,
@@ -25,6 +27,7 @@ import {
   CLUB_DOWN,
   CLUB_MAX_TOTAL,
   CLUB_STATS,
+  IV_AVERAGE,
   IV_MAX,
   IV_STEP,
   IV_TOTAL,
@@ -34,8 +37,8 @@ import {
   guessIv,
   ivPoints,
   ivProblem,
-  statInput,
   statRanges,
+  withEquip,
 } from "../lib/stats";
 import { Combo, type ComboOption } from "./Combo";
 import { YOKAI_OPTIONS } from "../lib/yokaiOptions";
@@ -61,6 +64,25 @@ const nameOptions = (names: string[], withDesc = false): ComboOption[] =>
 const SKILL_OPTIONS = nameOptions(ALL_SKILLS, true);
 const TECH_OPTIONS = nameOptions(ALL_TECHNIQUES);
 const SOULT_OPTIONS = nameOptions(ALL_SOULTIMATES);
+
+/** +15・−8・±0 の書き方（HPは変わらないので「－」） */
+const signed = (v: number, i: number) => (i === 0 ? "－" : v > 0 ? `+${v}` : v < 0 ? String(v) : "±0");
+const signClass = (v: number) => (v > 0 ? "plus" : v < 0 ? "minus" : "zero");
+
+/** そうびで増える（減る）数値の行。そうびで変わらないときは出さない */
+function EquipRow({ bonus }: { bonus: number[] }) {
+  if (!bonus.some(Boolean)) return null;
+  return (
+    <tr className="club-bonus equip-bonus">
+      <th>そうび</th>
+      {STAT_NAMES.map((n, i) => (
+        <td key={n} className={signClass(bonus[i])}>
+          {signed(bonus[i], i)}
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 const clampInt = (v: string, min: number, max: number) => {
   const n = parseInt(v, 10);
@@ -283,6 +305,8 @@ function YokaiFacts({ y, m }: { y: Yokai; m: Member }) {
 function MyNyanStats({ m, onChange }: { m: Member; onChange: (m: Member) => void }) {
   const c = m.custom;
   if (!c) return null;
+  const eq = equipBonus(m.equips);
+  const hasEquip = eq.some(Boolean);
   const setStat = (i: number, v: string) => {
     const stats = [...(c.stats ?? [0, 0, 0, 0, 0])];
     stats[i] = clampInt(v, 0, 9999);
@@ -301,7 +325,7 @@ function MyNyanStats({ m, onChange }: { m: Member; onChange: (m: Member) => void
         </thead>
         <tbody>
           <tr>
-            <th>ステータス</th>
+            <th>{hasEquip ? "そうびなし" : "ステータス"}</th>
             {STAT_NAMES.map((n, i) => (
               <td key={n}>
                 <input
@@ -315,10 +339,21 @@ function MyNyanStats({ m, onChange }: { m: Member; onChange: (m: Member) => void
               </td>
             ))}
           </tr>
+          <EquipRow bonus={eq} />
+          {hasEquip && (
+            <tr className="result">
+              <th>ステータス</th>
+              {STAT_NAMES.map((n, i) => (
+                <td key={n}>{c.stats ? withEquip(c.stats[i], eq[i]) : "-"}</td>
+              ))}
+            </tr>
+          )}
         </tbody>
       </table>
       <div className="iv-status">
-        <span className="muted">マイニャンはステータスを計算できないので、ゲームのステータス画面の数値をそのまま入れてください。</span>
+        <span className="muted">
+          マイニャンはステータスを計算できないので、ゲームのステータス画面の数値を入れてください。うでわなどのそうびは外したときの数値を入れます（そうび欄のぶんはここで足します）。
+        </span>
         {c.stats && (
           <button type="button" className="btn ghost small" onClick={() => onChange({ ...m, custom: { ...c, stats: null } })}>
             数値を消す
@@ -330,10 +365,11 @@ function MyNyanStats({ m, onChange }: { m: Member; onChange: (m: Member) => void
 }
 
 function StatsBlock({ y, m, onChange }: { y: Yokai; m: Member; onChange: (m: Member) => void }) {
-  const input = useMemo(() => statInput(m), [m]);
+  const input = useMemo(() => memberStatInput(m), [m]);
   const stats = m.iv ? computeStats(y, input, m.iv) : null;
   const ranges = useMemo(() => statRanges(y, input), [y, input]);
   const bonus = input.sports;
+  const isAverage = !!m.iv && m.iv.every((v, i) => v === IV_AVERAGE[i]);
   const left = CLUB_MAX_TOTAL - m.club.reduce((a, b) => a + b, 0);
   const problem = m.iv ? ivProblem(m.iv) : null;
   const [guessOpen, setGuessOpen] = useState(false);
@@ -388,11 +424,12 @@ function StatsBlock({ y, m, onChange }: { y: Yokai; m: Member; onChange: (m: Mem
           <tr className="club-bonus">
             <th>スポクラ</th>
             {STAT_NAMES.map((n, i) => (
-              <td key={n} className={bonus[i] > 0 ? "plus" : bonus[i] < 0 ? "minus" : "zero"}>
-                {i === 0 ? "－" : bonus[i] > 0 ? `+${bonus[i]}` : bonus[i] < 0 ? String(bonus[i]) : "±0"}
+              <td key={n} className={signClass(bonus[i])}>
+                {signed(bonus[i], i)}
               </td>
             ))}
           </tr>
+          <EquipRow bonus={input.equip ?? [0, 0, 0, 0, 0]} />
         </tbody>
       </table>
       <div className="club" role="group" aria-label="スポーツクラブ">
@@ -422,6 +459,15 @@ function StatsBlock({ y, m, onChange }: { y: Yokai; m: Member; onChange: (m: Mem
         )}
         {m.iv && problem && <span className="muted">いま {ivPoints(m.iv)}／{IV_TOTAL}</span>}
         <span className="spacer" />
+        <button
+          type="button"
+          className="btn small"
+          title="HP16・ちから8・ようりょく8・まもり8・すばやさ8 にします"
+          disabled={isAverage}
+          onClick={() => onChange({ ...m, iv: [...IV_AVERAGE] })}
+        >
+          個体値を平均にする
+        </button>
         <button type="button" className="btn small" onClick={() => setGuessOpen((v) => !v)}>
           画面の数値から個体値を求める
         </button>
@@ -433,7 +479,7 @@ function StatsBlock({ y, m, onChange }: { y: Yokai; m: Member; onChange: (m: Mem
       </div>
       {guessOpen && <GuessIv y={y} m={m} onApply={(iv) => onChange({ ...m, iv })} onClose={() => setGuessOpen(false)} />}
       <p className="hint">
-        HPの個体値は2ずつ。個体値は HP÷2＋ちから＋ようりょく＋まもり＋すばやさ ＝ 40 になります。スポーツクラブは1段階で、ちから＋5・まもり−2／ようりょく＋5・すばやさ−2／まもり＋5・すばやさ−2／すばやさ＋5・まもり−2（HPは上げられません）。
+        HPの個体値は2ずつ。個体値は HP÷2＋ちから＋ようりょく＋まもり＋すばやさ ＝ 40 になります。「個体値を平均にする」は、ゲームで出る個体値の平均（HP16・ほか8）にします。うでわ・ゆびわなどのそうびを選ぶと、その数値もステータスに足します。スポーツクラブは1段階で、ちから＋5・まもり−2／ようりょく＋5・すばやさ−2／まもり＋5・すばやさ−2／すばやさ＋5・まもり−2（HPは上げられません）。
       </p>
     </div>
   );
@@ -449,14 +495,14 @@ function GuessIv({ y, m, onApply, onClose }: { y: Yokai; m: Member; onApply: (iv
       setMsg({ text: "5つとも入れてください", ok: false });
       return;
     }
-    const g = guessIv(y, statInput(m), nums);
+    const g = guessIv(y, memberStatInput(m), nums);
     if (g.totalCombos === 0) {
       const bad = g.perStat.map((c, i) => (c.length ? "" : STAT_NAMES[i])).filter(Boolean);
       setMsg({
         text:
           "合う個体値が見つかりませんでした。" +
           (bad.length ? `${bad.join("・")}が合いません。` : "") +
-          "レベル・アゲランク・スポーツクラブの段階が合っているか確かめてください。",
+          "レベル・アゲランク・スポーツクラブの段階・そうびが合っているか確かめてください。",
         ok: false,
       });
       return;
@@ -474,7 +520,7 @@ function GuessIv({ y, m, onApply, onClose }: { y: Yokai; m: Member; onApply: (iv
   return (
     <div className="guess">
       <p className="hint">
-        ゲームのステータス画面の数値を入れてください。先にレベル・アゲランク・スポーツクラブの段階を合わせておきます。うでわなど、ステータスが上がるそうびを付けているときは、外したときの数値を入れます。
+        ゲームのステータス画面の数値を入れてください。先にレベル・アゲランク・スポーツクラブの段階と、うでわなどのそうびを、ゲームと同じにしておきます（そうびのぶんは引いて求めます）。
       </p>
       <div className="guess-inputs">
         {STAT_NAMES.map((n, i) => (

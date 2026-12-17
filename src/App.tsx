@@ -267,7 +267,7 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div>
-          <h1>妖怪ウォッチ3 パーティ編成</h1>
+          <h1>妖怪ウォッチ3 パーティ編成・データベース</h1>
           <span className="tagline">非公式ファンツール</span>
         </div>
         <nav className="views" aria-label="画面の切り替え">

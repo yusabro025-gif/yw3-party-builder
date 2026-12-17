@@ -6,6 +6,8 @@ export const STAT_NAMES = ["HP", "ちから", "ようりょく", "まもり", "�
 export const IV_TOTAL = 40; // HP/2 + ちから + ようりょく + まもり + すばやさ = 40
 export const IV_MAX = [80, 40, 40, 40, 40];
 export const IV_STEP = [2, 1, 1, 1, 1]; // HPの個体値は2ずつ
+/** 平均的な個体値。ゲームは40ポイントを5つのステータスに同じ確率で1つずつ振る（HPは1ポイントで2）ので、平均は HP16・ほか8 */
+export const IV_AVERAGE = [16, 8, 8, 8, 8];
 export const AGE_RANK_MAX = 5;
 export const LEVEL_MAX = 99;
 
@@ -78,6 +80,17 @@ export interface StatInput {
   level: number;
   ageRank: number;
   sports: number[];
+  /** うでわ・ゆびわなど、そうびで増える（減る）数値（HP,ちから,ようりょく,まもり,すばやさ）。無ければ 0 */
+  equip?: number[];
+}
+
+/** そうびの数値を足す。計算したステータスにそのまま足す（1より下にはしない） */
+export function withEquip(stat: number, equip: number): number {
+  return equip ? Math.max(1, stat + equip) : stat;
+}
+
+function finalStat(input: StatInput, b: BaseStats, i: number, iv: number): number {
+  return withEquip(calcStat(input.level, iv, b.bsA[i], b.bsB[i], input.sports[i] ?? 0), input.equip?.[i] ?? 0);
 }
 
 export function adjustedBase(y: BaseStats, ageRank: number): BaseStats {
@@ -87,16 +100,13 @@ export function adjustedBase(y: BaseStats, ageRank: number): BaseStats {
 /** 個体値が分かっているときのステータス */
 export function computeStats(y: BaseStats, input: StatInput, iv: number[]): number[] {
   const b = adjustedBase(y, input.ageRank);
-  return [0, 1, 2, 3, 4].map((i) => calcStat(input.level, iv[i], b.bsA[i], b.bsB[i], input.sports[i] ?? 0));
+  return [0, 1, 2, 3, 4].map((i) => finalStat(input, b, i, iv[i]));
 }
 
 /** 個体値が分からないときの幅（個体値0〜最大） */
 export function statRanges(y: BaseStats, input: StatInput): [number, number][] {
   const b = adjustedBase(y, input.ageRank);
-  return [0, 1, 2, 3, 4].map((i) => [
-    calcStat(input.level, 0, b.bsA[i], b.bsB[i], input.sports[i] ?? 0),
-    calcStat(input.level, IV_MAX[i], b.bsA[i], b.bsB[i], input.sports[i] ?? 0),
-  ]);
+  return [0, 1, 2, 3, 4].map((i) => [finalStat(input, b, i, 0), finalStat(input, b, i, IV_MAX[i])]);
 }
 
 /** 個体値の合計（HPは半分で数える） */
@@ -122,13 +132,13 @@ export interface IvGuess {
   totalCombos: number;
 }
 
-/** 画面のステータスから個体値を逆算する */
+/** 画面のステータスから個体値を逆算する（input.equip があれば、そのそうびを付けた画面の数値として扱う） */
 export function guessIv(y: BaseStats, input: StatInput, shown: number[], limit = 50): IvGuess {
   const b = adjustedBase(y, input.ageRank);
   const perStat = [0, 1, 2, 3, 4].map((i) => {
     const out: number[] = [];
     for (let iv = 0; iv <= IV_MAX[i]; iv += IV_STEP[i]) {
-      if (calcStat(input.level, iv, b.bsA[i], b.bsB[i], input.sports[i] ?? 0) === shown[i]) out.push(iv);
+      if (finalStat(input, b, i, iv) === shown[i]) out.push(iv);
     }
     return out;
   });

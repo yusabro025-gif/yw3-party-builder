@@ -4,7 +4,7 @@ import equipmentJson from "../data/equipment.json";
 import skillsJson from "../data/skills.json";
 import nyanpaiJson from "../data/nyanpai.json";
 import type { Equipment, Member, MovePower, MyNyanCustom, NyanPai, Soul, Yokai } from "../types";
-import { STAT_NAMES, computeStats, statInput } from "./stats";
+import { STAT_NAMES, computeStats, statInput, withEquip, type StatInput } from "./stats";
 
 export const YOKAI: Yokai[] = yokaiJson as Yokai[];
 export const SOULS: Soul[] = soulsJson as Soul[];
@@ -52,11 +52,31 @@ export function tribeOf(m: Member, y: Yokai | undefined): string | undefined {
   return (isMyNyan(y) && m.custom?.tribe) || y?.tribe;
 }
 
-/** 表に出すステータス。マイニャンは入れた数値、ほかは個体値から計算。どちらも無ければ null */
+/** そうび（うでわ・ゆびわ・おまもり・バッジなど）で増える数値の合計（HP,ちから,ようりょく,まもり,すばやさ）。魂は入れない */
+export function equipBonus(equips: string[]): number[] {
+  const sum = [0, 0, 0, 0, 0];
+  for (const name of equips) {
+    const e = name ? EQUIPMENT.find((x) => x.name === name) : undefined;
+    e?.bonus.forEach((v, i) => (sum[i + 1] += v));
+  }
+  return sum;
+}
+
+/** 計算に使う入力（レベル・アゲランク・スポーツクラブ・そうび） */
+export function memberStatInput(m: Member): StatInput {
+  return { ...statInput(m), equip: equipBonus(m.equips) };
+}
+
+/** 表に出すステータス。マイニャンは入れた数値（そうびを外したとき）にそうびのぶんを足す。ほかは個体値から計算。どちらも無ければ null */
 export function memberStats(m: Member, y: Yokai | undefined): number[] | null {
   if (!y) return null;
-  if (isMyNyan(y)) return m.custom?.stats ?? null;
-  return m.iv ? computeStats(y, statInput(m), m.iv) : null;
+  if (isMyNyan(y)) {
+    const s = m.custom?.stats;
+    if (!s) return null;
+    const eq = equipBonus(m.equips);
+    return s.map((v, i) => withEquip(v, eq[i]));
+  }
+  return m.iv ? computeStats(y, memberStatInput(m), m.iv) : null;
 }
 
 /** 技の威力の書き方：「威力20」「土・威力30」「威力93×1」 */
@@ -92,4 +112,4 @@ export function itemDesc(name: string): string | undefined {
   return SOULS.find((s) => s.name === name)?.desc ?? EQUIPMENT.find((e) => e.name === name)?.desc;
 }
 
-export const GENRE_SUGGESTIONS = ["時空犬", "必殺連射", "ごり押し", "チャージパ", "床パ", "トリベア", "怨念", "耐久"];
+export const GENRE_SUGGESTIONS = ["時空犬", "必殺連射", "ごり押し", "チャージパ", "床パ", "トリベア", "怨念", "たこうらみ", "耐久"];
