@@ -66,6 +66,7 @@ for (const it of list) {
   const sec = t.slice(start, end > start ? end : undefined);
   const head = t.slice(0, start);
   const slot = sec.match(/<th>装備枠<\/th>\s*<td>\s*(\d)つ/);
+  const wait = sec.match(/<th>待機時間<\/th>\s*<td>\s*(\d+)\s*<\/td>/);
   const move = (label) => {
     const m = sec.match(new RegExp(`<small>${label}</small>\\s*(?:<a[^>]*>)?([^<]*)(?:</a>)?</h4>(.*?)(?:<hr|</div></div></div>)`, "s"));
     if (!m) return null;
@@ -81,6 +82,7 @@ for (const it of list) {
     tribe: it.tribe,
     rank: it.rank,
     equipSlots: slot ? +slot[1] : null,
+    wait: wait ? +wait[1] : null,
     strong: [...head.matchAll(/label-strong-([^"]+)"/g)].map((m) => m[1].trim()),
     weak: [...head.matchAll(/label-weak-([^"]+)"/g)].map((m) => m[1].trim()),
     attack: move("攻撃"),
@@ -95,5 +97,6 @@ writeFileSync(OUT, JSON.stringify(out, null, 1) + "\n");
 const missing = (k) => out.filter((x) => x[k] == null).map((x) => x.name);
 console.log("書き出し", out.length, "匹 →", OUT.pathname);
 console.log("装備枠が読めない:", missing("equipSlots").join("、") || "なし");
+console.log("待機時間が読めない:", missing("wait").join("、") || "なし");
 console.log("装備枠2つ:", out.filter((x) => x.equipSlots === 2).map((x) => x.name).join("、"));
 console.log("必殺技が読めない:", missing("soultimate").join("、") || "なし");

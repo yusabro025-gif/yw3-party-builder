@@ -114,6 +114,8 @@ if (existsSync(gpFile)) {
     if (g.tribe) y.tribe = g.tribe;
     if (g.equipSlots) y.equipSlots = g.equipSlots;
     else problems.push(`装備枠が無い: ${y.id} ${y.name}`);
+    if (g.wait) y.wait = g.wait; // 移動待機時間（2026-12-19 にゆうさぶろうさんの希望で追加）
+    else problems.push(`待機時間が無い: ${y.id} ${y.name}`);
     if (g.strong?.length) y.strong = g.strong;
     if (g.weak?.length) y.weak = g.weak;
     const moves = {};
@@ -137,7 +139,7 @@ if (existsSync(gpFile)) {
     if (y) y.equipSlots = n;
     else problems.push(`装備枠を直す妖怪が無い: ${id}`);
   }
-  console.log(`攻略大百科: ${gp.size}件のうち ${joined}件を結びつけた（装備枠2つ: ${yokai.filter((y) => y.equipSlots === 2).length}匹）`);
+  console.log(`攻略大百科: ${gp.size}件のうち ${joined}件を結びつけた（装備枠2つ: ${yokai.filter((y) => y.equipSlots === 2).length}匹・待機時間 ${yokai.filter((y) => y.wait).length}匹）`);
 } else {
   console.log("攻略大百科のデータ（data-src/gamepedia/monsters.json）が無いので、ランク・種族・装備枠は入れない");
 }

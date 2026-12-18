@@ -315,7 +315,7 @@ function RangeGrid({ mask }: { mask: string }) {
   );
 }
 
-/** ランク・種族・とくい／ニガテ・装備枠 */
+/** ランク・種族・とくい／ニガテ・装備枠・移動待機時間 */
 function YokaiFacts({ y, m }: { y: Yokai; m: Member }) {
   const rank = currentRank(y, m.ageRank);
   const tribe = tribeOf(m, y);
@@ -326,6 +326,7 @@ function YokaiFacts({ y, m }: { y: Yokai; m: Member }) {
     parts.push({ k: "とくい", v: y.strong?.join("・") || "なし" }, { k: "ニガテ", v: y.weak?.join("・") || "なし" });
   }
   if (y.equipSlots) parts.push({ k: "そうび", v: `${y.equipSlots}つ` });
+  if (y.wait) parts.push({ k: "待機時間", v: String(y.wait) });
   if (!parts.length) return null;
   return (
     <dl className="facts">

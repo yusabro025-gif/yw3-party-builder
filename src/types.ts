@@ -18,6 +18,8 @@ export interface Yokai {
   tribe?: string;
   /** そうびを持てる数 */
   equipSlots?: number;
+  /** 移動待機時間（攻略大百科の「待機時間」。魂・スキルなどで短くなる前の、もとの値） */
+  wait?: number;
   /** とくい・ニガテの属性 */
   strong?: string[];
   weak?: string[];

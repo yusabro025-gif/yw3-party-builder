@@ -166,6 +166,20 @@ check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVE
   check(`絞り込み：範囲ごとの数の合計（${byRange}）＝範囲のある妖怪の数`, byRange === all.filter((v) => v.range).length);
 }
 
+// 移動待機時間（攻略大百科）。1本目の動画で話した2匹（じめりんぼう 待機4・ヒーローニャン 待機3）と合うか
+{
+  const all = yokai as unknown as import("../src/types.ts").Yokai[];
+  const wait = (name: string) => all.find((v) => v.name === name)?.wait;
+  for (const [name, want] of [
+    ["じめりんぼう", 4],
+    ["ヒーローニャン", 3],
+  ] as const) {
+    check(`待機時間 ${name}：${wait(name) ?? "なし"}（${want}）`, wait(name) === want);
+  }
+  const bad = all.filter((v) => !(Number.isInteger(v.wait) && v.wait! >= 1 && v.wait! <= 7)).map((v) => v.name);
+  check(`待機時間：全員に 1〜7 の値がある（無い・おかしい ${bad.length}匹${bad.length ? `：${bad.slice(0, 5).join("、")}` : ""}）`, bad.length === 0);
+}
+
 if (failed) {
   console.error(`${failed}件が合いませんでした`);
   process.exit(1);
