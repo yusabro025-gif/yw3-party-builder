@@ -251,6 +251,7 @@ const TAUGHT_SOULT = [
   { id: 635, name: "Ｔジバニャン", range: "前2列" }, // GAME-e は後ろ2列
   { id: 620, name: "ヒーローニャン", range: "前2列" }, // GAME-e は後ろ2列
   { id: 246, name: "ジバニャン劉備", range: "前2列" }, // GAME-e は空の図
+  { id: 660, name: "パンドラ", range: "後ろ2列" }, // 2026-12-19。GAME-e は前2列
 ];
 {
   const maskOf = Object.fromEntries(Object.entries(RANGE_NAMES).map(([mask, name]) => [name, mask]));
