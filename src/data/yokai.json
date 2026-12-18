@@ -491,7 +491,9 @@
    },
    "soultimate": {
     "power": 45,
-    "hits": 1
+    "hits": 1,
+    "power10": 45,
+    "power10Guess": true
    }
   }
  },
@@ -4044,7 +4046,9 @@
    },
    "soultimate": {
     "power": 120,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -5155,7 +5159,9 @@
    },
    "soultimate": {
     "power": 150,
-    "hits": 1
+    "hits": 1,
+    "power10": 300,
+    "power10Guess": true
    }
   },
   "range": "111000000"
@@ -7165,7 +7171,9 @@
    },
    "soultimate": {
     "power": 200,
-    "hits": 1
+    "hits": 1,
+    "power10": 300,
+    "power10Guess": true
    }
   },
   "range": "010111010"
@@ -7302,7 +7310,9 @@
    },
    "soultimate": {
     "power": 200,
-    "hits": 1
+    "hits": 1,
+    "power10": 300,
+    "power10Guess": true
    }
   },
   "range": "111000000"
@@ -10801,7 +10811,8 @@
    },
    "soultimate": {
     "power": 93,
-    "hits": 1
+    "hits": 1,
+    "power10": 279
    }
   },
   "range": "010010010"
@@ -11038,7 +11049,9 @@
    },
    "soultimate": {
     "power": 60,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -11856,9 +11869,11 @@
    },
    "soultimate": {
     "power": 30,
-    "hits": 5
+    "hits": 5,
+    "power10": 45
    }
-  }
+  },
+  "range": "000111111"
  },
  {
   "id": 247,
@@ -20383,7 +20398,9 @@
    },
    "soultimate": {
     "power": 140,
-    "hits": 1
+    "hits": 1,
+    "power10": 280,
+    "power10Guess": true
    }
   },
   "range": "010010010",
@@ -29779,7 +29796,8 @@
     "power10": 105
    },
    "soultimate": {
-    "power": 200
+    "power": 200,
+    "power10": 400
    }
   },
   "range": "010111010"
@@ -29829,10 +29847,12 @@
    },
    "soultimate": {
     "power": 15,
-    "hits": 5
+    "hits": 5,
+    "power10": 45,
+    "power10Guess": true
    }
   },
-  "range": "111111000"
+  "range": "000111111"
  },
  {
   "id": 621,
@@ -30073,7 +30093,9 @@
    },
    "soultimate": {
     "power": 20,
-    "hits": 1
+    "hits": 1,
+    "power10": 40,
+    "power10Guess": true
    }
   }
  },
@@ -30121,7 +30143,9 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285,
+    "power10Guess": true
    }
   },
   "range": "010010010"
@@ -30368,7 +30392,9 @@
    },
    "soultimate": {
     "power": 90,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -30416,7 +30442,9 @@
    },
    "soultimate": {
     "power": 90,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -30464,7 +30492,9 @@
    },
    "soultimate": {
     "power": 90,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -30564,10 +30594,12 @@
    },
    "soultimate": {
     "power": 15,
-    "hits": 5
+    "hits": 5,
+    "power10": 45,
+    "power10Guess": true
    }
   },
-  "range": "111111000"
+  "range": "000111111"
  },
  {
   "id": 636,
@@ -30663,7 +30695,9 @@
    },
    "soultimate": {
     "power": 155,
-    "hits": 1
+    "hits": 1,
+    "power10": 232,
+    "power10Guess": true
    }
   }
  },
@@ -30712,7 +30746,9 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285,
+    "power10Guess": true
    }
   }
  },
@@ -30852,7 +30888,9 @@
    },
    "soultimate": {
     "power": 90,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -31178,7 +31216,9 @@
    },
    "soultimate": {
     "power": 16,
-    "hits": 10
+    "hits": 10,
+    "power10": 24,
+    "power10Guess": true
    }
   },
   "range": "101010101"
@@ -31688,7 +31728,9 @@
    },
    "soultimate": {
     "power": 16,
-    "hits": 10
+    "hits": 10,
+    "power10": 24,
+    "power10Guess": true
    }
   },
   "range": "101010101"
@@ -31737,7 +31779,9 @@
    },
    "soultimate": {
     "power": 148,
-    "hits": 1
+    "hits": 1,
+    "power10": 222,
+    "power10Guess": true
    }
   },
   "range": "000111111"
@@ -31829,7 +31873,9 @@
    },
    "soultimate": {
     "power": 15,
-    "hits": 5
+    "hits": 5,
+    "power10": 45,
+    "power10Guess": true
    }
   },
   "range": "111111000"
@@ -31878,7 +31924,9 @@
    },
    "soultimate": {
     "power": 100,
-    "hits": 1
+    "hits": 1,
+    "power10": 200,
+    "power10Guess": true
    }
   },
   "range": "111111000"
@@ -32017,7 +32065,9 @@
    },
    "soultimate": {
     "power": 90,
-    "hits": 1
+    "hits": 1,
+    "power10": 180,
+    "power10Guess": true
    }
   }
  },
@@ -32114,7 +32164,9 @@
    },
    "soultimate": {
     "power": 200,
-    "hits": 1
+    "hits": 1,
+    "power10": 300,
+    "power10Guess": true
    }
   },
   "range": "000000111"
@@ -32164,7 +32216,8 @@
    },
    "soultimate": {
     "power": 240,
-    "hits": 1
+    "hits": 1,
+    "power10": 240
    }
   },
   "range": "111010010"
@@ -32214,7 +32267,9 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285,
+    "power10Guess": true
    }
   },
   "range": "010010010"
@@ -32263,7 +32318,9 @@
    },
    "soultimate": {
     "power": 155,
-    "hits": 1
+    "hits": 1,
+    "power10": 232,
+    "power10Guess": true
    }
   }
  },
@@ -32311,7 +32368,9 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285,
+    "power10Guess": true
    }
   },
   "range": "010111010"
@@ -32361,7 +32420,8 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285
    }
   },
   "range": "010010010"
@@ -32410,7 +32470,9 @@
    },
    "soultimate": {
     "power": 155,
-    "hits": 1
+    "hits": 1,
+    "power10": 232,
+    "power10Guess": true
    }
   }
  },
@@ -32459,7 +32521,9 @@
    },
    "soultimate": {
     "power": 30,
-    "hits": 5
+    "hits": 5,
+    "power10": 45,
+    "power10Guess": true
    }
   },
   "range": "000111111"
@@ -32596,7 +32660,9 @@
    },
    "soultimate": {
     "power": 93,
-    "hits": 1
+    "hits": 1,
+    "power10": 279,
+    "power10Guess": true
    }
   },
   "range": "010010010"
@@ -32846,7 +32912,9 @@
    },
    "soultimate": {
     "power": 110,
-    "hits": 1
+    "hits": 1,
+    "power10": 220,
+    "power10Guess": true
    }
   },
   "range": "111111000"
@@ -33084,7 +33152,8 @@
    },
    "soultimate": {
     "power": 160,
-    "hits": 1
+    "hits": 1,
+    "power10": 240
    }
   },
   "range": "010111010"
@@ -33182,7 +33251,8 @@
    },
    "soultimate": {
     "power": 190,
-    "hits": 1
+    "hits": 1,
+    "power10": 285
    }
   },
   "range": "010010010"

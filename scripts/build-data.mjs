@@ -224,7 +224,7 @@ if (existsSync(geFile)) {
   }
   console.log(`GAME-e: ${ge.size}件のうち ${joined}件を結びつけた（Lv10の威力 ${lv10}件・必殺技の範囲 ${ranges}匹・範囲の図が空か「？」か無し ${noRange}匹・技名の書き方ちがい ${nameDiff}件）`);
   console.log(`  範囲の画像が GAME-e に無い ${broken.length}匹（範囲は入れない）: ${broken.join("、")}`);
-  console.log(`  Lv1 の威力が攻略大百科とちがう・GAME-e に Lv1 が無い ${powDiff.length}件（Lv10 は入れない。攻略大百科／GAME-e）:\n    ${powDiff.join("\n    ")}`);
+  console.log(`  Lv1 の威力が攻略大百科とちがう・GAME-e に Lv1 が無い ${powDiff.length}件（ここでは Lv10 を入れない。ひっさつは下で埋める。攻略大百科／GAME-e）:\n    ${powDiff.join("\n    ")}`);
 } else {
   console.log("GAME-e のデータ（data-src/gamee/moves.json）が無いので、Lv10の威力と必殺技の範囲は入れない");
 }
@@ -248,6 +248,9 @@ const TAUGHT_SOULT = [
   { id: 636, name: "Ｔコマさん", range: "後ろ1列", power10: 300 }, // GAME-e は前1列・Lv10 は「-」
   { id: 646, name: "ダークコマー", range: "後ろ1列", power10: 300 }, // GAME-e は前1列・Lv10 は「-」
   { id: 255, name: "コマさん孫策", range: "後ろ1列" }, // GAME-e は空の図
+  { id: 635, name: "Ｔジバニャン", range: "前2列" }, // GAME-e は後ろ2列
+  { id: 620, name: "ヒーローニャン", range: "前2列" }, // GAME-e は後ろ2列
+  { id: 246, name: "ジバニャン劉備", range: "前2列" }, // GAME-e は空の図
 ];
 {
   const maskOf = Object.fromEntries(Object.entries(RANGE_NAMES).map(([mask, name]) => [name, mask]));
@@ -275,6 +278,70 @@ const TAUGHT_SOULT = [
     cur.power10 = t.power10;
   }
   console.log(`教わった値: ${TAUGHT_SOULT.length}匹（ひっさつの範囲・Lv10の威力）${changed.length ? `。GAME-e から変えたもの: ${changed.join("、")}` : ""}`);
+}
+
+// ---- ひっさつの Lv10 の威力が分からないものを埋める（2026-12-18 にゆうさぶろうさんの了承：「同じ攻撃回数の類似の技があれば寄せてよい」）
+// 1. GAME-e にその技の Lv10 があり、回数も同じ → そのまま使う（Lv1 が攻略大百科とちがう・GAME-e に Lv1 が無いため、上では入れなかったもの）
+// 2. それ以外は「推定」（power10Guess）：Lv1 の威力・回数・技の種類（ダメージ／回復／吸収など。GAME-e の属性から）が同じひっさつの
+//    Lv10 を数え、いちばん多い値が2件以上・75%以上なら使う。種類が分からない（GAME-e に無い）ものと、
+//    Lv1 や回数が GAME-e と攻略大百科でちがう（どちらが正しいか分からない）ものは推定しない
+if (existsSync(geFile)) {
+  const ge = new Map(JSON.parse(readFileSync(geFile, "utf8")).map((g) => [g.num, g]));
+  const pow = (s) => {
+    const m = norm(s ?? "").match(/^(\d+)(?:[×xX*](\d+))?$/);
+    return m ? { power: +m[1], hits: m[2] ? +m[2] : 1 } : null;
+  };
+  const kindOf = (y) => {
+    const a = ge.get(y.id)?.soultimate?.attr;
+    if (!a) return null;
+    return /^(物理攻撃|特殊攻撃|[火水雷土氷風]属性)$/.test(a) ? "ダメージ" : a;
+  };
+  const keyOf = (y) => {
+    const s = y.moves.soultimate;
+    return `${s.power}×${s.hits ?? 1}・${kindOf(y)}`;
+  };
+  // 推定のもとにするのは、GAME-e か教わった Lv10 だけ（推定した値は使わない）
+  const known = new Map();
+  for (const y of yokai) {
+    if (y.moves?.soultimate?.power10 == null || !kindOf(y)) continue;
+    const k = keyOf(y);
+    if (!known.has(k)) known.set(k, []);
+    known.get(k).push(y.moves.soultimate.power10);
+  }
+  const fromGe = [];
+  const guessed = [];
+  const skipped = [];
+  for (const y of yokai) {
+    const s = y.moves?.soultimate;
+    if (!s || s.power10 != null || y.name === "マッサラニャン") continue; // マイニャンのひっさつは選んだものなので埋めない
+    const g = ge.get(y.id)?.soultimate;
+    const p1 = pow(g?.lv1);
+    const p10 = pow(g?.lv10);
+    const hits = s.hits ?? 1;
+    if (p10 && p10.hits === hits && (!p1 || p1.hits === hits)) {
+      s.power10 = p10.power;
+      fromGe.push(`${y.name} ${p10.power}`);
+      continue;
+    }
+    if (p1 && (p1.power !== s.power || p1.hits !== hits)) {
+      skipped.push(`${y.name}（Lv1 が攻略大百科 ${s.power}${hits > 1 ? "×" + hits : ""}／GAME-e ${g.lv1}）`);
+      continue;
+    }
+    const refs = kindOf(y) ? (known.get(keyOf(y)) ?? []) : [];
+    const count = new Map();
+    for (const v of refs) count.set(v, (count.get(v) ?? 0) + 1);
+    const [top, n] = [...count].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+    if (top != null && n >= 2 && n / refs.length >= 0.75) {
+      s.power10 = top;
+      s.power10Guess = true;
+      guessed.push(`${y.name} ${s.power}→${top}`);
+    } else {
+      skipped.push(`${y.name}（${kindOf(y) ? `似た技 ${refs.length}件` : "技の種類が分からない"}）`);
+    }
+  }
+  console.log(`ひっさつの Lv10 を埋めた: GAME-e の Lv10 ${fromGe.length}件（${fromGe.join("、")}）・推定 ${guessed.length}件`);
+  console.log(`  推定: ${guessed.join("、")}`);
+  console.log(`  埋めなかった ${skipped.length}件: ${skipped.join("、")}`);
 }
 
 // 同じ名前の妖怪（ＵＳＡピョンの形態ちがい）は、形態名（無ければスキル名）で見分ける

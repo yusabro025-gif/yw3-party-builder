@@ -80,11 +80,11 @@ export function memberStats(m: Member, y: Yokai | undefined): number[] | null {
 }
 
 /** 技の威力の書き方（技レベル10のとき）：「威力105」「氷・威力105」「威力45×5」。
- *  Lv10 が分からない技だけ、Lv1 の値に「（Lv1）」を付ける。1回だけの「×1」は書かない */
+ *  似た技から寄せた値には「（推定）」、Lv10 が分からない技は Lv1 の値に「（Lv1）」を付ける。1回だけの「×1」は書かない */
 export function powerText(p: MovePower | undefined): string {
   if (!p) return "";
   const hits = p.hits && p.hits > 1 ? `×${p.hits}` : "";
-  const v = p.power10 != null ? `威力${p.power10}${hits}` : `威力${p.power}${hits}（Lv1）`;
+  const v = p.power10 != null ? `威力${p.power10}${hits}${p.power10Guess ? "（推定）" : ""}` : `威力${p.power}${hits}（Lv1）`;
   return [p.element, v].filter(Boolean).join("・");
 }
 

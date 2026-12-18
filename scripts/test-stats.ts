@@ -107,6 +107,9 @@ check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVE
     ["Ｔコマさん", "後ろ1列", 300],
     ["ダークコマー", "後ろ1列", 300],
     ["コマさん孫策", "後ろ1列", null],
+    ["Ｔジバニャン", "前2列", null],
+    ["ヒーローニャン", "前2列", null],
+    ["ジバニャン劉備", "前2列", null],
   ];
   for (const [name, want, p10] of taught2) {
     const v = all.find((z) => z.name === name) as (Y & { range?: string; moves?: { soultimate?: { power10?: number } } }) | undefined;
@@ -117,6 +120,26 @@ check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVE
       !!r && RANGE_NAMES[r] === want && (p10 == null || got === p10),
     );
   }
+  // ひっさつの Lv10 を似た技から寄せたもの（推定）と、GAME-e の Lv10 をそのまま使ったもの
+  type S = { power: number; hits?: number; power10?: number; power10Guess?: boolean };
+  const soul = (name: string) => (all.find((z) => z.name === name) as unknown as { moves?: { soultimate?: S } } | undefined)?.moves?.soultimate;
+  const sp = (name: string) => {
+    const s = soul(name);
+    return s ? `${s.power10 ?? "なし"}${s.power10Guess ? "（推定）" : ""}` : "技なし";
+  };
+  for (const [name, want] of [
+    ["Ｔジバニャン", "45（推定）"], // ジバニャンの ひゃくれつ肉球（15×5 → 45×5）と同じ
+    ["ヒーローニャン", "45（推定）"],
+    ["ジバニャン劉備", "45"], // GAME-e の Lv10（45×5）
+    ["エンマ大王", "240"], // GAME-e の Lv10
+    ["Ｔコマさん", "300"], // 教わった値は推定にしない
+    ["メカオロチ", "なし"], // Lv1 が攻略大百科 190／GAME-e 90 で分からないので、推定しない
+  ] as const) {
+    check(`ひっさつ Lv10 ${name}：${sp(name)}（${want}）`, sp(name) === want);
+  }
+  // 名前でなく1匹ずつ見る（ＵＳＡピョンは同じ名前が4匹いる）
+  const guessedAll = all.map((z) => (z as unknown as { moves?: { soultimate?: S } }).moves?.soultimate).filter((s): s is S => !!s?.power10Guess);
+  check(`推定した ${guessedAll.length}件は、どれも Lv1 より下がらない`, guessedAll.length > 0 && guessedAll.every((s) => s.power10! >= s.power));
   const withRange = all.filter((v) => v.range);
   const unnamed = withRange.filter((v) => !RANGE_NAMES[v.range!]);
   check(`範囲のある${withRange.length}匹すべての図に呼び方がある`, withRange.length > 0 && unnamed.length === 0);

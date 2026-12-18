@@ -33,8 +33,10 @@ export interface MovePower {
   hits?: number;
   /** 属性（ようじゅつ） */
   element?: string;
-  /** 技レベル10のときの威力（GAME-e から。回数は Lv1 と同じ） */
+  /** 技レベル10のときの威力（GAME-e か、教わった値。回数は Lv1 と同じ） */
   power10?: number;
+  /** power10 が、似たひっさつ（Lv1 の威力・回数・種類が同じ）から寄せた推定の値のとき true */
+  power10Guess?: boolean;
 }
 
 /** マイニャンの能力の型（ニャン輩から教わる） */
