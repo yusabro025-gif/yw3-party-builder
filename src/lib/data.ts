@@ -79,10 +79,13 @@ export function memberStats(m: Member, y: Yokai | undefined): number[] | null {
   return m.iv ? computeStats(y, memberStatInput(m), m.iv) : null;
 }
 
-/** 技の威力の書き方：「威力20」「土・威力30」「威力93×1」 */
+/** 技の威力の書き方（技レベル10のとき）：「威力105」「氷・威力105」「威力45×5」。
+ *  Lv10 が分からない技だけ、Lv1 の値に「（Lv1）」を付ける。1回だけの「×1」は書かない */
 export function powerText(p: MovePower | undefined): string {
   if (!p) return "";
-  return [p.element, `威力${p.power}${p.hits ? `×${p.hits}` : ""}`].filter(Boolean).join("・");
+  const hits = p.hits && p.hits > 1 ? `×${p.hits}` : "";
+  const v = p.power10 != null ? `威力${p.power10}${hits}` : `威力${p.power}${hits}（Lv1）`;
+  return [p.element, v].filter(Boolean).join("・");
 }
 
 /** 能力の型の書き方：「ちから−2・ようりょく+3・まもり−1・すばやさ+1」 */

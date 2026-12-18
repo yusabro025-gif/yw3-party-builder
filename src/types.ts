@@ -23,6 +23,8 @@ export interface Yokai {
   weak?: string[];
   /** 技の威力 */
   moves?: Partial<Record<"attack" | "technique" | "soultimate", MovePower>>;
+  /** 必殺技の範囲（GAME-e から）。3×3 の9文字で、上の段（後ろ）から順に、当たるマスが "1" */
+  range?: string;
 }
 
 export interface MovePower {
@@ -31,6 +33,8 @@ export interface MovePower {
   hits?: number;
   /** 属性（ようじゅつ） */
   element?: string;
+  /** 技レベル10のときの威力（GAME-e から。回数は Lv1 と同じ） */
+  power10?: number;
 }
 
 /** マイニャンの能力の型（ニャン輩から教わる） */

@@ -607,9 +607,161 @@ textarea {
   margin: 0;
 }
 .moves .power {
+  display: block;
   color: var(--sub);
   font-size: 0.85rem;
-  margin-left: 2px;
+}
+/* 必殺技の範囲（3×3、下が前） */
+.move-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+.range-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 11px);
+  gap: 2px;
+  padding: 2px;
+  background: var(--navy);
+  border-radius: 3px;
+  flex: none;
+}
+.range-grid span {
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border-radius: 1px;
+}
+.range-grid span.on {
+  background: var(--accent);
+}
+.range-name {
+  font-weight: 700;
+}
+.range-grid.mini {
+  grid-template-columns: repeat(3, 6px);
+  gap: 1px;
+  padding: 1px;
+  border-radius: 2px;
+}
+.range-grid.mini span {
+  width: 6px;
+  height: 6px;
+}
+.h3-note {
+  margin-left: 8px;
+  color: var(--sub);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+/* ---- 妖怪の絞り込み（必殺範囲・種族・装備枠・得意属性） */
+.finder {
+  margin: -4px 0 12px;
+}
+.finder-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.finder-summary {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.finder-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf7f0;
+}
+.finder-group {
+  margin-bottom: 8px;
+}
+.finder-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--sub);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.finder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.fchip small {
+  color: var(--sub);
+  font-size: 0.72rem;
+}
+.fchip:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.fchip.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.fchip.on small {
+  color: inherit;
+  opacity: 0.85;
+}
+.fchip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.finder-count {
+  margin: 10px 0 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.finder-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.finder-results button {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.finder-results button small {
+  margin-left: 4px;
+  color: var(--sub);
+  font-size: 0.72rem;
+}
+.finder-results button:hover {
+  border-color: var(--accent);
+}
+.finder-results button.on {
+  border-color: var(--accent);
+  background: #fdeee8;
+  font-weight: 700;
 }
 .facts {
   display: flex;

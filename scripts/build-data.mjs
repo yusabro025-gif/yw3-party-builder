@@ -1,8 +1,9 @@
-// data-src/togenyan/ と data-src/gamepedia/ の元データから src/data/*.json を作る。
+// data-src/togenyan/・data-src/gamepedia/・data-src/gamee/ の元データから src/data/*.json を作る。
 // 使い方: npm run data
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { RANGE_NAMES } from "../src/lib/range.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = (f) => readFileSync(join(root, "data-src", "togenyan", f), "utf8");
@@ -139,6 +140,141 @@ if (existsSync(gpFile)) {
   console.log(`攻略大百科: ${gp.size}件のうち ${joined}件を結びつけた（装備枠2つ: ${yokai.filter((y) => y.equipSlots === 2).length}匹）`);
 } else {
   console.log("攻略大百科のデータ（data-src/gamepedia/monsters.json）が無いので、ランク・種族・装備枠は入れない");
+}
+
+// ---- ゲーム攻略情報 GAME-e（技レベル10の威力・必殺技の範囲）。図鑑番号で結ぶ
+// 取得: node scripts/fetch-gamee.mjs <フォルダ>。画像と文章は使わず、数値と範囲の形だけを持つ
+const geFile = join(root, "data-src", "gamee", "moves.json");
+// GAME-e の範囲の画像（hani/01.gif〜12.gif）→ 3×3 の9文字（上の段＝後ろから順に、当たるマスが 1）
+// hani/00.gif は空の図（回復・強化など、相手のマスを狙わないもの）、hani/99.gif は「？」の図（GAME-e でも不明）。どちらも入れない
+const GE_RANGE_NONE = new Set([0, 99]);
+// GAME-e のページが、サーバーに無い画像を指しているもの（2026-12-18 に確認。モ作・ハーモリー・にんぎょ・ダイナシー・Ｄ‐レックス・ドジラ）
+const GE_RANGE_BROKEN = new Set([20, 30, 60, 73]);
+const GE_RANGE = {
+  1: "010010010", // 縦1列
+  2: "000111111", // 前2列
+  3: "000000111", // 前1列
+  4: "101010101", // バツ字
+  5: "111010010", // T字
+  6: "111000000", // 後ろ1列
+  7: "010111010", // 十字
+  8: "010101010", // ひし形
+  9: "111111000", // 後ろ2列
+  10: "101101101", // 左右2列
+  11: "100010001", // ななめ1列
+  12: "100110011", // ななめ（階段）
+};
+// GAME-e の妖怪名の書き違い（図鑑番号 → GAME-e の書き方）
+const GE_NAME_ALIAS = new Map([[668, "難蛇竜王"]]);
+const MOVE_LABEL = { attack: "こうげき", technique: "ようじゅつ", soultimate: "ひっさつ" };
+if (existsSync(geFile)) {
+  const ge = new Map(JSON.parse(readFileSync(geFile, "utf8")).map((g) => [g.num, g]));
+  const geNorm = (s) => norm(s ?? "").replace(/[‐-]/g, "-").toLowerCase();
+  // 「15×5」→ { power: 15, hits: 5 }。「-」などの数でないものは null
+  const pow = (s) => {
+    const m = norm(s ?? "").match(/^(\d+)(?:[×xX*](\d+))?$/);
+    return m ? { power: +m[1], hits: m[2] ? +m[2] : 1 } : null;
+  };
+  let joined = 0;
+  let lv10 = 0;
+  let ranges = 0;
+  let noRange = 0;
+  let nameDiff = 0;
+  const broken = [];
+  const powDiff = [];
+  for (const y of yokai) {
+    const g = ge.get(y.id);
+    if (!g) {
+      if (y.id <= 690) problems.push(`GAME-e に無い: ${y.id} ${y.name}`);
+      continue;
+    }
+    // ＵＳＡピョンの形態ちがいは「USAピョン（アメフトスタイル）」と書かれている
+    const gn = geNorm(g.name);
+    if (gn !== geNorm(y.name) && !gn.startsWith(geNorm(y.name) + "(") && GE_NAME_ALIAS.get(y.id) !== g.name) {
+      problems.push(`名前が違う（GAME-e）: ${y.id} ${y.name}／${g.name}`);
+      continue;
+    }
+    joined++;
+    // 技名は GAME-e の書き違いが多い（「キラー鉱泉」など）ので、同じ妖怪の同じ枠の技として扱う。
+    // その代わり、Lv10 の威力は「Lv1 の威力が攻略大百科と同じ」ときだけ使う
+    for (const k of ["attack", "technique", "soultimate"]) {
+      const m = g[k];
+      const cur = y.moves?.[k];
+      if (!m || !cur) continue;
+      if (geNorm(m.name) !== geNorm(y[k])) nameDiff++;
+      const p1 = pow(m.lv1);
+      const p10 = pow(m.lv10);
+      if (!p1 && !p10) continue;
+      if (!p1 || p1.power !== cur.power || p1.hits !== (cur.hits ?? 1) || (p10 && p10.hits !== p1.hits)) {
+        powDiff.push(`${y.name} ${MOVE_LABEL[k]} ${cur.power}${(cur.hits ?? 1) > 1 ? "×" + cur.hits : ""}／${m.lv1}（Lv10 ${m.lv10}）`);
+        continue;
+      }
+      if (!p10) continue;
+      cur.power10 = p10.power;
+      lv10++;
+    }
+    const r = g.soultimate?.range;
+    if (r == null || GE_RANGE_NONE.has(r)) noRange++;
+    else if (GE_RANGE_BROKEN.has(r)) broken.push(`${y.name}(${r})`);
+    else if (!GE_RANGE[r]) problems.push(`知らない範囲の画像: ${y.id} ${y.name} hani/${r}`);
+    else {
+      y.range = GE_RANGE[r];
+      ranges++;
+    }
+  }
+  console.log(`GAME-e: ${ge.size}件のうち ${joined}件を結びつけた（Lv10の威力 ${lv10}件・必殺技の範囲 ${ranges}匹・範囲の図が空か「？」か無し ${noRange}匹・技名の書き方ちがい ${nameDiff}件）`);
+  console.log(`  範囲の画像が GAME-e に無い ${broken.length}匹（範囲は入れない）: ${broken.join("、")}`);
+  console.log(`  Lv1 の威力が攻略大百科とちがう・GAME-e に Lv1 が無い ${powDiff.length}件（Lv10 は入れない。攻略大百科／GAME-e）:\n    ${powDiff.join("\n    ")}`);
+} else {
+  console.log("GAME-e のデータ（data-src/gamee/moves.json）が無いので、Lv10の威力と必殺技の範囲は入れない");
+}
+
+// ---- ゆうさぶろうさんから教わった、ひっさつの範囲と Lv10 の威力（ゲームで確かめたもの。GAME-e より優先する）
+// 2026-12-18：GAME-e に無い 691〜698 番の7匹（ネコ２世は教わっていない）と、GAME-e とちがう・載っていない4匹
+// おれリュウはゲームの画面の画像（技レベル王冠・いりょく240）から範囲を読んだ。威力は GAME-e の Lv10 と同じ
+const TAUGHT_SOULT = [
+  { id: 691, name: "インディ・Ｊ", range: "縦1列", power10: 315 },
+  { id: 692, name: "Ｍｒ．スコップ", range: "縦1列", power10: 285 },
+  { id: 693, name: "ゾン・ビー・Ｃ", range: "バツ字", power10: 24, hits: 10 },
+  { id: 695, name: "クレクレパトラ", range: "後ろ2列", power10: 200 },
+  { id: 696, name: "ヤマトボケル", range: "前2列", power10: 285 },
+  { id: 697, name: "エルドラゴーン", range: "縦1列", power10: 345 },
+  { id: 698, name: "日ノ鳥", range: "後ろ2列", power10: 300 },
+  { id: 241, name: "たびガッパ", range: "ななめ1列" }, // GAME-e は空の図
+  { id: 242, name: "なみガッパ", range: "ななめ1列" }, // GAME-e は空の図
+  { id: 663, name: "ズラビス", range: "後ろ2列" }, // GAME-e は前2列
+  { id: 569, name: "おれリュウ", range: "ななめ（階段）", power10: 240 }, // GAME-e は空の図
+  { id: 592, name: "コマさんＪ", range: "後ろ1列" }, // GAME-e は空の図
+  { id: 636, name: "Ｔコマさん", range: "後ろ1列", power10: 300 }, // GAME-e は前1列・Lv10 は「-」
+  { id: 646, name: "ダークコマー", range: "後ろ1列", power10: 300 }, // GAME-e は前1列・Lv10 は「-」
+  { id: 255, name: "コマさん孫策", range: "後ろ1列" }, // GAME-e は空の図
+];
+{
+  const maskOf = Object.fromEntries(Object.entries(RANGE_NAMES).map(([mask, name]) => [name, mask]));
+  const changed = [];
+  for (const t of TAUGHT_SOULT) {
+    const y = yokai.find((z) => z.id === t.id);
+    if (!y || y.name !== t.name) {
+      problems.push(`教わった範囲・威力の妖怪が見つからない: ${t.id} ${t.name}`);
+      continue;
+    }
+    const mask = maskOf[t.range];
+    if (!mask) {
+      problems.push(`教わった範囲の呼び方が range.ts に無い: ${t.name} ${t.range}`);
+      continue;
+    }
+    if (y.range && y.range !== mask) changed.push(`${t.name} 範囲 ${RANGE_NAMES[y.range]}→${t.range}`);
+    y.range = mask;
+    if (t.power10 == null) continue;
+    const cur = y.moves?.soultimate;
+    if (!cur || (cur.hits ?? 1) !== (t.hits ?? 1)) {
+      problems.push(`教わった威力の回数が合わない: ${t.name}（攻略大百科 ${cur ? `×${cur.hits ?? 1}` : "なし"}／教わった ×${t.hits ?? 1}）`);
+      continue;
+    }
+    if (cur.power10 != null && cur.power10 !== t.power10) changed.push(`${t.name} Lv10の威力 ${cur.power10}→${t.power10}`);
+    cur.power10 = t.power10;
+  }
+  console.log(`教わった値: ${TAUGHT_SOULT.length}匹（ひっさつの範囲・Lv10の威力）${changed.length ? `。GAME-e から変えたもの: ${changed.join("、")}` : ""}`);
 }
 
 // 同じ名前の妖怪（ＵＳＡピョンの形態ちがい）は、形態名（無ければスキル名）で見分ける

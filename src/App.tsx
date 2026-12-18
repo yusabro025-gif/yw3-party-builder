@@ -31,7 +31,7 @@ import { Board } from "./components/Board";
 import { ReportDialog } from "./components/ReportDialog";
 import { RatingPanel } from "./components/RatingPanel";
 import { CommentsSection } from "./components/CommentsSection";
-import { DATA_CREDIT, DISCLAIMER, GAMEPEDIA_CREDIT } from "./credits";
+import { DATA_CREDIT, DISCLAIMER, GAMEE_CREDIT, GAMEPEDIA_CREDIT } from "./credits";
 
 function initialState() {
   const loaded = loadParties();
@@ -514,6 +514,10 @@ export function App() {
           ・
           <a href={GAMEPEDIA_CREDIT.url} target="_blank" rel="noreferrer">
             {GAMEPEDIA_CREDIT.author}
+          </a>
+          ・
+          <a href={GAMEE_CREDIT.url} target="_blank" rel="noreferrer">
+            {GAMEE_CREDIT.author}
           </a>
           （くわしくは「このツールについて」）
         </p>

@@ -22,6 +22,7 @@ import {
   yokaiById,
 } from "../lib/data";
 import { newMember } from "../lib/party";
+import { RANGE_NAMES } from "../lib/range";
 import {
   AGE_RANK_MAX,
   CLUB_DOWN,
@@ -41,7 +42,9 @@ import {
   withEquip,
 } from "../lib/stats";
 import { Combo, type ComboOption } from "./Combo";
+import { YokaiFinder } from "./YokaiFinder";
 import { YOKAI_OPTIONS } from "../lib/yokaiOptions";
+import { NO_FILTER, filterCount, matchesFilter, type YokaiFilter } from "../lib/yokaiFilter";
 
 const oneLine = (s: string | undefined, n = 40) => {
   const t = (s ?? "").replace(/\s+/g, "");
@@ -102,6 +105,21 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
   const y = yokaiById(m.yokaiId);
   const set = (patch: Partial<Member>) => onChange({ ...m, ...patch });
   const slotLabel = slotLabels[slot];
+  const pickYokai = (ny: Yokai | undefined) => onChange(fitEquips({ ...m, yokaiId: ny?.id ?? null }, ny));
+
+  // 絞り込みの条件。枠を切り替えても残す（同じ条件で何匹か選べるように）
+  const [filter, setFilter] = useState<YokaiFilter>(NO_FILTER);
+  const filtering = filterCount(filter) > 0;
+  const yokaiOptions = useMemo(
+    () =>
+      filtering
+        ? YOKAI_OPTIONS.filter((o) => {
+            const oy = yokaiById(Number(o.key));
+            return !!oy && matchesFilter(oy, filter);
+          })
+        : YOKAI_OPTIONS,
+    [filter, filtering],
+  );
 
   return (
     <section className="panel member-editor" aria-label={`${slotLabel}の編集`}>
@@ -131,15 +149,13 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
         <Combo
           ariaLabel="妖怪を選ぶ"
           value={displayName(y)}
-          options={YOKAI_OPTIONS}
-          placeholder="名前・読みで探す（例：じくう、マイニャン）"
-          onPick={(o) => {
-            const ny = yokaiById(Number(o.key));
-            onChange(fitEquips({ ...m, yokaiId: ny?.id ?? null }, ny));
-          }}
+          options={yokaiOptions}
+          placeholder={filtering ? "条件に合う妖怪から、名前・読みで探す" : "名前・読みで探す（例：じくう、マイニャン）"}
+          onPick={(o) => pickYokai(yokaiById(Number(o.key)))}
           onClear={() => onChange(newMember())}
         />
       </label>
+      <YokaiFinder filter={filter} onFilter={setFilter} currentId={m.yokaiId} onPick={pickYokai} />
 
       {y && <YokaiFacts y={y} m={m} />}
 
@@ -230,7 +246,9 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
             </label>
           ))}
 
-          <h3>わざ</h3>
+          <h3>
+            わざ<small className="h3-note">威力は技レベル10のとき</small>
+          </h3>
           <dl className="moves">
             <dt>こうげき</dt>
             <dd>
@@ -254,6 +272,7 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
                 <dd>
                   {y.soultimate}
                   <Power text={powerText(y.moves?.soultimate)} />
+                  {y.range && <RangeGrid mask={y.range} />}
                 </dd>
                 <dt>スキル</dt>
                 <dd>
@@ -263,7 +282,11 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
               </>
             )}
           </dl>
-          {y.moves && <p className="hint">技の威力は攻略大百科のデータです。</p>}
+          {(y.moves || y.range) && (
+            <p className="hint">
+              技レベル10のときの威力と必殺技の範囲は、ゲーム攻略情報 GAME-e のデータです（GAME-e に無いものやちがうものの一部は、ゲームで確かめた値にしています）。Lv10 の威力が分からない技だけ、攻略大百科の Lv1 の威力に「（Lv1）」を付けて出しています。範囲の図は下が前です（図が無いものは、GAME-e にも範囲が載っていません）。
+            </p>
+          )}
 
           <label className="field">
             <span>ひとこと</span>
@@ -275,7 +298,22 @@ export function MemberEditor({ member: m, slot, slotLabels, onChange, onMove }: 
   );
 }
 
-const Power = ({ text }: { text: string }) => (text ? <span className="power">（{text}）</span> : null);
+const Power = ({ text }: { text: string }) => (text ? <span className="power">{text}</span> : null);
+
+/** 必殺技の範囲（3×3、下が前）を小さな図と呼び方で見せる */
+function RangeGrid({ mask }: { mask: string }) {
+  const name = RANGE_NAMES[mask];
+  return (
+    <span className="move-range">
+      <span className="range-grid" role="img" aria-label={`必殺技の範囲：${name ?? "図のとおり"}`} title="必殺技の範囲（下が前）">
+        {[...mask].map((c, i) => (
+          <span key={i} className={c === "1" ? "on" : undefined} />
+        ))}
+      </span>
+      <span className="range-name">範囲：{name ?? "図のとおり"}</span>
+    </span>
+  );
+}
 
 /** ランク・種族・とくい／ニガテ・装備枠 */
 function YokaiFacts({ y, m }: { y: Yokai; m: Member }) {

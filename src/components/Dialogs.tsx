@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Party } from "../types";
 import { downloadCanvas, drawPartyImage } from "../lib/partyImage";
-import { DATA_CREDIT, DISCLAIMER, GAMEPEDIA_CREDIT, TOGENYAN_MIT } from "../credits";
+import { DATA_CREDIT, DISCLAIMER, GAMEE_CREDIT, GAMEPEDIA_CREDIT, TOGENYAN_MIT } from "../credits";
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -65,6 +65,14 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
         </a>
         <br />
         {GAMEPEDIA_CREDIT.note}
+      </p>
+      <h3>{GAMEE_CREDIT.title}</h3>
+      <p>
+        <a href={GAMEE_CREDIT.url} target="_blank" rel="noreferrer">
+          {GAMEE_CREDIT.author}
+        </a>
+        <br />
+        {GAMEE_CREDIT.note}
       </p>
       <h3>みんなのパーティ（投稿）について</h3>
       <ul className="about-list">

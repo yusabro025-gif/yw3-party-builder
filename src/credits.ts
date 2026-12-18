@@ -15,6 +15,13 @@ export const GAMEPEDIA_CREDIT = {
   note: "これらの数値と区分は、攻略大百科の妖怪ページとマイニャン(ニャン輩)スキル一覧から使わせてもらっています（サイトの案内「記事や情報は、サイト名とリンクを載せれば自由に使ってよい」による）。サイトの文章はそのまま載せていません。",
 };
 
+export const GAMEE_CREDIT = {
+  title: "技レベル10の威力・必殺技の範囲",
+  author: "ゲーム攻略情報 GAME-e「妖怪ウォッチ3」",
+  url: "https://game-e.com/youkai-watch3/youkai/youkai-daijiten.php",
+  note: "技レベル10のときの威力と、必殺技の範囲（どのマスに当たるか）は、GAME-e の妖怪大辞典の各ページの数値と範囲の形を使っています。範囲の図はこのサイトで描いたもので、GAME-e の画像や文章は載せていません。",
+};
+
 export const TOGENYAN_MIT = `IV Calculator for Yokai Watch 3
 Copyright 2016-2017 togenyan
 

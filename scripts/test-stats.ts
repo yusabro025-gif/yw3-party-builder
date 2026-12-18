@@ -3,6 +3,8 @@
 // 使い方: npm test
 import { readFileSync } from "node:fs";
 import { IV_AVERAGE, clubBonus, clubFromBonus, computeStats, guessIv, ivProblem, statRanges, withEquip } from "../src/lib/stats.ts";
+import { RANGE_NAMES } from "../src/lib/range.ts";
+import { NO_FILTER, matchesFilter } from "../src/lib/yokaiFilter.ts";
 
 interface Y { name: string; bsA: number[]; bsB: number[] }
 const yokai: Y[] = JSON.parse(readFileSync(new URL("../src/data/yokai.json", import.meta.url), "utf8"));
@@ -73,6 +75,71 @@ const check = (label: string, ok: boolean) => {
 }
 check("1より下にはしない", withEquip(30, -40) === 1 && withEquip(30, 0) === 30 && withEquip(30, 5) === 35);
 check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVERAGE) === null);
+
+// 必殺技の範囲（GAME-e）。ゆうさぶろうさんに教わった5匹の読み方と合うか、どの図にも呼び方があるか
+{
+  const all = yokai as (Y & { range?: string })[];
+  const taught: [string, string][] = [
+    ["獅子まる", "前2列"],
+    ["じめりんぼう", "後ろ2列"],
+    ["総ナメ", "前1列"],
+    ["コマさん", "後ろ1列"],
+    ["枕返し", "縦1列"],
+  ];
+  for (const [name, want] of taught) {
+    const r = find(name) && all.find((v) => v.name === name)?.range;
+    check(`範囲 ${name}：${r ? RANGE_NAMES[r] : "なし"}（教わったのは${want}）`, !!r && RANGE_NAMES[r] === want);
+  }
+  // 2026-12-18 にゲームで確かめて教わった、ひっさつの範囲と Lv10 の威力（GAME-e に無い・ちがう・載っていないもの）
+  const taught2: [string, string, number | null][] = [
+    ["インディ・Ｊ", "縦1列", 315],
+    ["Ｍｒ．スコップ", "縦1列", 285],
+    ["ゾン・ビー・Ｃ", "バツ字", 24],
+    ["クレクレパトラ", "後ろ2列", 200],
+    ["ヤマトボケル", "前2列", 285],
+    ["エルドラゴーン", "縦1列", 345],
+    ["日ノ鳥", "後ろ2列", 300],
+    ["たびガッパ", "ななめ1列", null],
+    ["なみガッパ", "ななめ1列", null],
+    ["ズラビス", "後ろ2列", null],
+    ["おれリュウ", "ななめ（階段）", 240],
+    ["コマさんＪ", "後ろ1列", null],
+    ["Ｔコマさん", "後ろ1列", 300],
+    ["ダークコマー", "後ろ1列", 300],
+    ["コマさん孫策", "後ろ1列", null],
+  ];
+  for (const [name, want, p10] of taught2) {
+    const v = all.find((z) => z.name === name) as (Y & { range?: string; moves?: { soultimate?: { power10?: number } } }) | undefined;
+    const r = v?.range;
+    const got = v?.moves?.soultimate?.power10;
+    check(
+      `教わった ${name}：範囲 ${r ? RANGE_NAMES[r] : "なし"}（${want}）${p10 != null ? `・ひっさつ Lv10 ${got ?? "なし"}（${p10}）` : ""}`,
+      !!r && RANGE_NAMES[r] === want && (p10 == null || got === p10),
+    );
+  }
+  const withRange = all.filter((v) => v.range);
+  const unnamed = withRange.filter((v) => !RANGE_NAMES[v.range!]);
+  check(`範囲のある${withRange.length}匹すべての図に呼び方がある`, withRange.length > 0 && unnamed.length === 0);
+}
+
+// 妖怪の絞り込み（必殺範囲・種族・装備枠・得意属性）。条件は全部そろうものだけ
+{
+  const all = yokai as unknown as import("../src/types.ts").Yokai[];
+  const mask = (name: string) => Object.keys(RANGE_NAMES).find((k) => RANGE_NAMES[k] === name)!;
+  const names = (f: Partial<typeof NO_FILTER>) => all.filter((v) => matchesFilter(v, { ...NO_FILTER, ...f })).map((v) => v.name);
+  const has = (f: Partial<typeof NO_FILTER>, name: string) => names(f).includes(name);
+  check("絞り込み：条件なしなら全部出る", names({}).length === all.length);
+  // 獅子まる：前2列・イサマシ・装備枠2つ・得意は氷（装備枠2つと前2列は、ゆうさぶろうさんから教わったもの）
+  check("絞り込み：前2列・イサマシ・装備枠2つ・得意氷 に獅子まるが入る", has({ range: mask("前2列"), tribe: "イサマシ", slots: 2, strong: "氷" }, "獅子まる"));
+  check("絞り込み：後ろ2列 に獅子まるは入らない", !has({ range: mask("後ろ2列") }, "獅子まる"));
+  check("絞り込み：装備枠1つ に獅子まるは入らない", !has({ slots: 1 }, "獅子まる"));
+  check("絞り込み：後ろ2列・ブキミー にじめりんぼうが入る", has({ range: mask("後ろ2列"), tribe: "ブキミー" }, "じめりんぼう"));
+  const two = names({ slots: 2 });
+  check(`絞り込み：装備枠2つ（${two.length}匹）に教わった4匹が入る`, ["ばか頭巾", "獅子まる", "ドキ土器", "まんまミーラ"].every((n) => two.includes(n)));
+  // 範囲で絞ると、範囲の分かる妖怪だけが出る。範囲ごとの数を足すと、範囲のある妖怪の数になる
+  const byRange = Object.keys(RANGE_NAMES).reduce((n, k) => n + names({ range: k }).length, 0);
+  check(`絞り込み：範囲ごとの数の合計（${byRange}）＝範囲のある妖怪の数`, byRange === all.filter((v) => v.range).length);
+}
 
 if (failed) {
   console.error(`${failed}件が合いませんでした`);
