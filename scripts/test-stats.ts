@@ -115,6 +115,8 @@ check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVE
     ["ちょうちんお化け", "後ろ2列", null], // 2026-12-19
     ["ニャステト", "前2列", null], // 2026-12-19
     ["自慢ハッタン", "前2列", null], // 2026-12-19
+    ["メロンニャン", "前2列", null], // 2026-12-19
+    ["マイティードッグ", "後ろ2列", null], // 2026-12-19（GAME-e と同じ）
   ];
   for (const [name, want, p10] of taught2) {
     const v = all.find((z) => z.name === name) as (Y & { range?: string; moves?: { soultimate?: { power10?: number } } }) | undefined;

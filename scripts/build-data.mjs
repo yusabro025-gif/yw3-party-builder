@@ -258,6 +258,8 @@ const TAUGHT_SOULT = [
   { id: 680, name: "ちょうちんお化け", range: "後ろ2列" }, // 2026-12-19。GAME-e は前2列
   { id: 662, name: "ニャステト", range: "前2列" }, // 2026-12-19。GAME-e は後ろ2列
   { id: 667, name: "自慢ハッタン", range: "前2列" }, // 2026-12-19。GAME-e は後ろ2列
+  { id: 278, name: "メロンニャン", range: "前2列" }, // 2026-12-19。GAME-e は後ろ2列
+  { id: 293, name: "マイティードッグ", range: "後ろ2列" }, // 2026-12-19。GAME-e と同じ（ゲームで確かめて「そのまま」と教わった）
 ];
 {
   const maskOf = Object.fromEntries(Object.entries(RANGE_NAMES).map(([mask, name]) => [name, mask]));
