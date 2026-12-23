@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Member, Party } from "./types";
 import { GENRE_SUGGESTIONS } from "./lib/data";
 import { duplicateParty, newParty, sanitizeParty } from "./lib/party";
+import { swapPositions } from "./lib/position";
 import { STORAGE_KEY, exportFile, importFile, loadCurrentId, loadParties, saveCurrentId, saveParties } from "./lib/storage";
 import { codeFromHash, decodeParty, fromCompact, shareUrl, toCompact } from "./lib/share";
 import {
@@ -23,6 +24,7 @@ import {
 } from "./lib/posts";
 import { PartyList } from "./components/PartyList";
 import { SlotGrid, slotLabel } from "./components/SlotGrid";
+import { StartPositions } from "./components/StartPositions";
 import { MemberEditor } from "./components/MemberEditor";
 import { NotesEditor } from "./components/NotesEditor";
 import { CreditsDialog, ImageDialog } from "./components/Dialogs";
@@ -42,7 +44,9 @@ function initialState() {
 
 const clearHash = () => history.replaceState(null, "", location.pathname + location.search);
 const POST_HASH = /^#post=([0-9a-fA-F-]{36})$/;
-const postUrl = (id: string) => `${location.href.split("#")[0]}#post=${id}`;
+// 投稿ごとのページ（scripts/post-pages.ts が作る）のURL。Discord などのリンクの見出しがパーティ名になる。
+// 開発用サーバーにはそのページが無いので、# の形のまま使う
+const postUrl = (id: string) => (import.meta.env.DEV ? `${location.href.split("#")[0]}#post=${id}` : new URL(`p/${id}/`, location.href.split(/[?#]/)[0]).href);
 const SLOT_LABELS = [0, 1, 2, 3, 4, 5].map(slotLabel);
 
 export function App() {
@@ -168,7 +172,7 @@ export function App() {
     if (!viewing) return;
     const ms = [...viewing.members];
     [ms[a], ms[b]] = [ms[b], ms[a]];
-    update({ members: ms });
+    update({ members: ms, positions: swapPositions(viewing.positions, a, b) });
     setSlot(b);
   };
 
@@ -287,14 +291,23 @@ export function App() {
       await navigator.clipboard.writeText(text);
       flash(done);
       setShareText("");
+      return true;
     } catch {
       setShareText(text);
+      return false;
     }
   };
 
   const copyShare = async () => {
     if (!viewing) return;
-    if (post) return copyText(postUrl(post.id), "投稿のURLをコピーしました");
+    if (post) {
+      const url = postUrl(post.id);
+      const copied = await copyText(url, "投稿のURLをコピーしました");
+      // 投稿したばかりで、まだページができていないとき
+      const res = import.meta.env.DEV ? null : await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null);
+      if (res?.status === 404) flash(`${copied ? "コピーしました。" : ""}Discordなどにパーティ名が出るのは、投稿から20分ほど後です`);
+      return;
+    }
     return copyText(await shareUrl(viewing), "共有URLをコピーしました");
   };
 
@@ -476,7 +489,7 @@ export function App() {
                   )}
                 </section>
 
-                <SlotGrid members={viewing.members} selected={slot} onSelect={setSlot} onSwap={swap} />
+                <SlotGrid members={viewing.members} positions={viewing.positions} selected={slot} onSelect={setSlot} onSwap={swap} />
 
                 <div className="editor-grid">
                   <MemberEditor
@@ -486,7 +499,10 @@ export function App() {
                     onChange={(m) => setMember(slot, m)}
                     onMove={(t) => swap(slot, t)}
                   />
-                  <NotesEditor party={viewing} onChange={update} />
+                  <div className="side-col">
+                    <StartPositions key={viewing.id} members={viewing.members} positions={viewing.positions} onChange={(positions) => update({ positions })} />
+                    <NotesEditor party={viewing} onChange={update} />
+                  </div>
                 </div>
 
                 {shared && post && (

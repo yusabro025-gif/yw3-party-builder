@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { IV_AVERAGE, clubBonus, clubFromBonus, computeStats, guessIv, ivProblem, statRanges, withEquip } from "../src/lib/stats.ts";
 import { RANGE_NAMES } from "../src/lib/range.ts";
 import { NO_FILTER, matchesFilter } from "../src/lib/yokaiFilter.ts";
+import { sanitizePositions, setPosition, swapPositions } from "../src/lib/position.ts";
+import { pagesVersion, renderPostPage, toPagePost } from "./post-pages.ts";
 
 interface Y { name: string; bsA: number[]; bsB: number[] }
 const yokai: Y[] = JSON.parse(readFileSync(new URL("../src/data/yokai.json", import.meta.url), "utf8"));
@@ -183,6 +185,38 @@ check(`平均の個体値 ${IV_AVERAGE.join("/")} は合計40`, ivProblem(IV_AVE
   }
   const bad = all.filter((v) => !(Number.isInteger(v.wait) && v.wait! >= 1 && v.wait! <= 7)).map((v) => v.name);
   check(`待機時間：全員に 1〜7 の値がある（無い・おかしい ${bad.length}匹${bad.length ? `：${bad.slice(0, 5).join("、")}` : ""}）`, bad.length === 0);
+}
+
+// メイン3体の初期位置（①〜⑨）
+{
+  const eq = (label: string, got: unknown, want: unknown) => check(`初期位置：${label} ${JSON.stringify(got)}`, JSON.stringify(got) === JSON.stringify(want));
+  eq("古いデータ（位置なし）は未設定になる", sanitizePositions(undefined), [null, null, null]);
+  eq("1〜9でない値は未設定にする", sanitizePositions([0, 10, 3]), [null, null, 3]);
+  eq("数でない値は未設定にする", sanitizePositions(["1", 2.5, {}]), [null, null, null]);
+  eq("同じ番号の2体目は未設定にする", sanitizePositions([1, 1, 2]), [1, null, 2]);
+  eq("4体目より後ろ（サブ）は持たない", sanitizePositions([1, 2, 3, 4]), [1, 2, 3]);
+  eq("空いた番号に置く", setPosition([2, null, 6], 1, 5), [2, 5, 6]);
+  eq("ほかのメインがいる番号に置くと入れ替わる", setPosition([2, 5, 6], 0, 6), [6, 5, 2]);
+  eq("外す", setPosition([2, 5, 6], 1, null), [2, null, 6]);
+  eq("メインどうしの並び替えは、位置も妖怪についていく", swapPositions([2, 5, 6], 0, 1), [5, 2, 6]);
+  eq("メインとサブの入れ替えは、位置はそのまま", swapPositions([2, 5, 6], 0, 3), [2, 5, 6]);
+}
+
+// 投稿ごとのページ（Discord などのリンクの見出し）
+{
+  const id = "0b1c2d3e-0000-4000-8000-000000000001";
+  const row = (o: object) => toPagePost({ id, name: "テストPT", genre: "時空犬", author: "作者", m: [[620], [246], [null], [660], [561], []], ...o })!;
+  const page = renderPostPage(row({}));
+  check("投稿のページ：見出しがパーティ名", page.includes('<meta property="og:title" content="テストPT" />') && page.includes("<title>テストPT</title>"));
+  check("投稿のページ：説明にジャンル・作った人・メイン・サブ", page.includes('content="ジャンル：時空犬　作った人：作者\nメイン：ヒーローニャン・ジバニャン劉備\nサブ：パンドラ・ホリュウ"'));
+  check("投稿のページ：サイト名は出さない", !page.includes("パーティ編成・データベース") && !page.includes("og:site_name"));
+  check("投稿のページ：開いた人は投稿の画面へ移る", page.includes(`location.replace("../../#post=${id}")`));
+  const evil = renderPostPage(row({ name: `"><script>alert(1)</script>`, author: "'&\u0000<b>" }));
+  check("投稿のページ：名前に書かれたHTMLは働かない", !evil.includes("<script>alert") && !evil.includes("<b>") && (evil.match(/<script>/g) ?? []).length === 1);
+  check("投稿のページ：IDがおかしい行は使わない", toPagePost({ id: "../../x", name: "a" }) === null && toPagePost(null) === null);
+  const other = row({ id: "0b1c2d3e-0000-4000-8000-000000000002" });
+  check("投稿のページ：並び順が違っても同じ目印", pagesVersion([row({}), other]) === pagesVersion([other, row({})]));
+  check("投稿のページ：名前の変更・削除で目印が変わる", new Set([pagesVersion([row({}), other]), pagesVersion([row({ name: "改" }), other]), pagesVersion([other]), pagesVersion([])]).size === 4);
 }
 
 if (failed) {

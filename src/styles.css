@@ -464,6 +464,167 @@ textarea {
   font-weight: 700;
 }
 
+/* ---- 初期位置（メイン3体）。ゲームの盤面に似せて自分で描いた 3×3 */
+.slot-start {
+  display: inline-block;
+  margin-left: 8px;
+  white-space: nowrap;
+  color: #d3202c;
+}
+.side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.start-pos .panel-head {
+  min-height: 34px;
+}
+.start-pos-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.pos-board {
+  position: relative;
+  flex: none;
+  width: 212px;
+  padding: 8px;
+  margin-bottom: 14px;
+  border: 5px solid #f0a5a5;
+  border-radius: 14px;
+  background: #54403f;
+}
+/* 下の矢印 */
+.pos-board::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -19px;
+  width: 46px;
+  height: 26px;
+  transform: translateX(-50%);
+  background: linear-gradient(#fff3ee, #ff6f6c);
+  clip-path: polygon(20% 0, 80% 0, 80% 40%, 100% 40%, 50% 100%, 0 40%, 20% 40%);
+}
+.pos-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pos-cells button {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 2px;
+  border: none;
+  border-radius: 7px;
+  background: #eeaaab;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.pos-cells button:hover:not(:disabled):not(.on) {
+  background: #e58f91;
+}
+.pos-cells button:disabled {
+  cursor: default;
+}
+.pos-cells b {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  line-height: 1;
+  text-shadow: 0 0 3px rgba(84, 40, 40, 0.55);
+}
+.pos-cells button.on {
+  background: #d9141f;
+  box-shadow: inset 0 0 0 2px #ff8a84;
+}
+.pos-cells button.on b {
+  width: 22px;
+  height: 22px;
+  font-size: 0.85rem;
+  border-width: 1.5px;
+  text-shadow: none;
+}
+.pos-cells button span {
+  max-width: 100%;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.pos-holes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 0 6px;
+}
+.pos-holes i {
+  justify-self: center;
+  width: 44px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #3e3031;
+}
+.pos-list {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pos-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.pos-row button {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pos-row button small {
+  display: block;
+  color: var(--sub);
+  font-size: 0.7rem;
+}
+.pos-row.active button {
+  border-color: #d9141f;
+  box-shadow: 0 0 0 2px rgba(217, 20, 31, 0.18);
+}
+.pos-row select {
+  width: 86px;
+  flex: none;
+}
+.pos-list .hint {
+  margin: 0;
+}
+
 /* ---- 編集 */
 .editor-grid {
   display: grid;

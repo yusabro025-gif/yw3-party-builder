@@ -1,8 +1,9 @@
 // パーティ画像を 1920×1080 の PNG に描く。動画やXに貼る用。
-// 載せるもの：パーティ名・ジャンル・作者・発動している陣・6体（ランク・種族・そうび）・得意／苦手。ステータスの数値は載せない。
+// 載せるもの：パーティ名・ジャンル・作者・発動している陣・6体（ランク・種族・そうび）・メインの初期位置（決めたときだけ）・得意／苦手。ステータスの数値は載せない。
 import type { Member, Party } from "../types";
 import { currentRank, displayName, isMyNyan, tribeOf, yokaiById } from "./data";
 import { activeFormations, type Formation } from "./formation";
+import { POSITION_NUMBERS, hasPositions } from "./position";
 
 export const IMAGE_W = 1920;
 export const IMAGE_H = 1080;
@@ -290,6 +291,53 @@ function drawMember(ctx: CanvasRenderingContext2D, m: Member, x: number, y: numb
   }
 }
 
+/** メインの初期位置：左に 3×3 の盤面（選んだマスが赤）、右に「番号 妖怪名」 */
+function drawPositions(ctx: CanvasRenderingContext2D, p: Party, x: number, y: number, w: number, h: number) {
+  roundRect(ctx, x, y, w, h, 18);
+  ctx.fillStyle = C.card;
+  ctx.fill();
+  ctx.strokeStyle = C.cardLine;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const pad = 12;
+  const bs = h - pad * 2;
+  const gap = 5;
+  const frame = 7;
+  const cell = (bs - frame * 2 - gap * 2) / 3;
+  roundRect(ctx, x + pad, y + pad, bs, bs, 10);
+  ctx.fillStyle = "#54403f";
+  ctx.fill();
+  ctx.strokeStyle = "#f0a5a5";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  for (const n of POSITION_NUMBERS) {
+    const cx = x + pad + frame + ((n - 1) % 3) * (cell + gap);
+    const cy = y + pad + frame + Math.floor((n - 1) / 3) * (cell + gap);
+    const on = p.positions.includes(n);
+    roundRect(ctx, cx, cy, cell, cell, 6);
+    ctx.fillStyle = on ? "#e3141f" : "#eeaaab";
+    ctx.fill();
+    ctx.fillStyle = on ? C.white : "rgba(84,64,63,0.6)";
+    ctx.font = font(on ? 25 : 19, true);
+    ctx.fillText(String(n), cx + cell / 2, cy + cell / 2 + (on ? 9 : 7));
+  }
+  ctx.textAlign = "left";
+
+  const tx = x + pad + bs + 20;
+  ctx.fillStyle = "#ff8a84";
+  ctx.font = font(20, true);
+  ctx.fillText("初期位置", tx, y + 34);
+  p.positions.forEach((n, i) => {
+    const ly = y + 66 + i * 32;
+    ctx.fillStyle = n ? C.white : C.faint;
+    ctx.font = font(23, true);
+    ctx.fillText(n ? String(n) : "–", tx, ly);
+    fitText(ctx, displayName(yokaiById(p.members[i].yokaiId)) || `メイン${i + 1}`, tx + 28, ly, x + w - tx - 28 - 14, 23, 14, true);
+  });
+}
+
 export function drawPartyImage(canvas: HTMLCanvasElement, p: Party) {
   canvas.width = IMAGE_W;
   canvas.height = IMAGE_H;
@@ -341,13 +389,17 @@ export function drawPartyImage(canvas: HTMLCanvasElement, p: Party) {
   // 得意・苦手
   const ny = top + cardH * 2 + gap + 28;
   const nh = IMAGE_H - ny - 52;
-  const colW = (R - L - 24) / 2;
+  // 初期位置を決めていれば左端に盤面を置き、得意・苦手をそのぶん細くする
+  const posW = hasPositions(p.positions) ? 400 : 0;
+  if (posW) drawPositions(ctx, p, L, ny, posW, nh);
+  const nl = posW ? L + posW + 24 : L;
+  const colW = (R - nl - 24) / 2;
   const notes: [string, string, string][] = [
     ["得意", p.strong, C.good],
     ["苦手", p.weak, C.bad],
   ];
   notes.forEach(([label, text, color], i) => {
-    const nx = L + i * (colW + 24);
+    const nx = nl + i * (colW + 24);
     roundRect(ctx, nx, ny, colW, nh, 18);
     ctx.fillStyle = C.card;
     ctx.fill();

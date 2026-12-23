@@ -97,6 +97,8 @@ export interface Party {
   author: string;
   /** 6体。0〜2がメイン、3〜5がサブ */
   members: Member[];
+  /** メイン3体の初期位置（3×3 の盤面の 1〜9）。決めていなければ null */
+  positions: (number | null)[];
   strong: string;
   weak: string;
   memo: string;

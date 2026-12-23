@@ -4,3 +4,5 @@
 // Secret key（sb_secret_…）や service_role の鍵は、ここにもどこにも書かないこと。
 export const SUPABASE_URL = "https://jswdztgzkmgzrisfmxln.supabase.co";
 export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Wttn4gvW1jLvp8QJHjGydQ_Ax3hhV7q";
+// 公開中のサイト（最後は / ）。投稿ごとのページを作るとき（scripts/post-pages.ts）に使う
+export const SITE_URL = "https://yusabro025-gif.github.io/yw3-party-builder/";

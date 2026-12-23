@@ -1,0 +1,45 @@
+# 新しい投稿・名前の変更・削除を見つけたら、サイトを公開し直して、投稿ごとのページ（p/<投稿のID>/）を作り直す。
+# 変わっていなければ何もしない。公開そのものは deploy.yml が行う。
+# 注意：リポジトリに60日間動きが無いと、GitHub が定期実行を自動で止める（Actions の画面から再開できる）
+name: Check new posts
+
+on:
+  schedule:
+    - cron: '4-59/10 * * * *' # およそ10分おき（混む毎時0分は避ける）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # deploy.yml を動かすためだけに使う
+
+concurrency:
+  group: 'check-posts'
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Compare posts with the public site
+        id: posts
+        run: node scripts/post-pages.ts check
+      - name: Start deploy
+        if: steps.posts.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # 公開の途中なら次の見回りに任せる。3回続けて失敗しているときは、失敗を増やさない
+          state=$(gh run list --workflow deploy.yml --limit 3 --json status,conclusion --jq '
+            if length > 0 and .[0].status != "completed" then "running"
+            elif length == 3 and all(.[]; .conclusion == "failure") then "failing"
+            else "ok" end')
+          echo "deploy: $state"
+          if [ "$state" = ok ]; then gh workflow run deploy.yml --ref main; fi

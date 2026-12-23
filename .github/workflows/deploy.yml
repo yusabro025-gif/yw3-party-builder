@@ -1,5 +1,6 @@
 # main に送るたびに、テストしてからビルドし、GitHub Pages に公開する
-# （Vite の公式ガイド https://vite.dev/guide/static-deploy の例に、テストを足したもの）
+# （Vite の公式ガイド https://vite.dev/guide/static-deploy の例に、テストと投稿ごとのページ作りを足したもの）
+# 投稿が変わったときは、post-pages.yml がこれを動かす
 name: Deploy to GitHub Pages
 
 on:
@@ -38,6 +39,9 @@ jobs:
         run: npm run test:db
       - name: Build
         run: npm run build
+      # 投稿ごとのページ（Discord などのリンクにパーティ名を出すため）。投稿を読めなくても公開は続ける
+      - name: Build post pages
+        run: npm run post-pages
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Upload artifact

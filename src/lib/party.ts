@@ -1,5 +1,6 @@
 import type { Member, MyNyanCustom, Party } from "../types";
 import { fitEquips, yokaiById } from "./data";
+import { noPositions, sanitizePositions } from "./position";
 import { AGE_RANK_MAX, CLUB_MAX_TOTAL, IV_MAX, LEVEL_MAX, clubFromBonus } from "./stats";
 
 export const MEMBER_COUNT = 6;
@@ -22,6 +23,7 @@ export function newParty(name = "新しいパーティ"): Party {
     genre: "",
     author: "",
     members: Array.from({ length: MEMBER_COUNT }, newMember),
+    positions: noPositions(),
     strong: "",
     weak: "",
     memo: "",
@@ -100,6 +102,7 @@ export function sanitizeParty(raw: unknown, keepId = false): Party {
     genre: str(r.genre, 30),
     author: str(r.author, 30),
     members: Array.from({ length: MEMBER_COUNT }, (_, i) => sanitizeMember(members[i])),
+    positions: sanitizePositions(r.positions),
     strong: str(r.strong, 500),
     weak: str(r.weak, 500),
     memo: str(r.memo, 2000),

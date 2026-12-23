@@ -70,7 +70,7 @@ export function PostDialog({ party, onChange, onClose, onPosted }: Props) {
 
       <div className="post-rules">
         <p>
-          投稿すると、パーティの中身（6体・そうび・個体値・得意／苦手・立ち回りのメモ）を、だれでも見られるようになります。
+          投稿すると、パーティの中身（6体・そうび・個体値・初期位置・得意／苦手・立ち回りのメモ）を、だれでも見られるようになります。
         </p>
         <ul>
           <li>悪口や、ほかの人がいやな気持ちになる言葉は書かないでください</li>

@@ -49,6 +49,9 @@ check("6枠でないと断る", /6枠/.test((await post(party("5枠", [1,2,3,4,5
 check("おかしな陣は断る", /陣/.test((await post(party("陣", [1,2,3,null,null,null]), ["最強の陣"])).error ?? ""));
 check("短い合言葉は断る", /合言葉/.test((await post(party("鍵", [1,2,3,null,null,null]), [], "abc")).error ?? ""));
 check("大きすぎるデータは断る", /大きすぎ/.test((await post(party("大", [1,2,3,null,null,null], { o: "あ".repeat(6000) }))).error ?? ""));
+const withPos = (await post(party("初期位置", [1,2,3,null,null,null], { i: [9, null, 1] }), [], "abcdef12", "198.51.100.77")).rows?.[0]?.id;
+check("初期位置（i）つきで投稿でき、そのまま読める", JSON.stringify((await asAnon("select party from public.posts where id = $1", [withPos])).rows?.[0]?.party?.i) === "[9,null,1]");
+await db.query("delete from public.posts where id = $1", [withPos]);
 check("真の陣は通る", !!(await post(party("真", [1,2,3,4,5,6]), ["真・ゴーケツの陣"], "abcdef12", "198.51.100.7")).rows?.[0]?.id);
 
 // 同じIPから: 1件目(203.0.113.5) は済み。あと2件で10分3件、4件目は断る

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Member } from "../types";
 import { currentRank, displayName, isMyNyan, memberStats, tribeOf, yokaiById } from "../lib/data";
 import { FORMATION_EFFECTS, activeFormations, tribeCounts } from "../lib/formation";
+import { type Positions, posMark } from "../lib/position";
 
 const SHORT = ["HP", "力", "妖", "守", "速"];
 
@@ -9,12 +10,13 @@ export const slotLabel = (i: number) => (i < 3 ? `メイン${i + 1}` : `サブ${
 
 interface Props {
   members: Member[];
+  positions: Positions;
   selected: number;
   onSelect: (i: number) => void;
   onSwap: (a: number, b: number) => void;
 }
 
-export function SlotGrid({ members, selected, onSelect, onSwap }: Props) {
+export function SlotGrid({ members, positions, selected, onSelect, onSwap }: Props) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
 
@@ -53,9 +55,12 @@ export function SlotGrid({ members, selected, onSelect, onSwap }: Props) {
           setDragFrom(null);
           setOver(null);
         }}
-        aria-label={`${slotLabel(i)}：${y ? displayName(y) : "空き"}`}
+        aria-label={`${slotLabel(i)}：${y ? displayName(y) : "空き"}${positions[i] != null ? `（初期位置${positions[i]}番）` : ""}`}
       >
-        <span className="slot-pos">{slotLabel(i)}</span>
+        <span className="slot-pos">
+          {slotLabel(i)}
+          {positions[i] != null && <span className="slot-start">位置{posMark(positions[i])}</span>}
+        </span>
         {y ? (
           <>
             <span className="slot-name">{displayName(y)}</span>
